@@ -12,93 +12,99 @@
             --text: #f8fafc;
             --border: #334155;
             --muted: #94a3b8;
+            --dim: #64748b;
             --success: #10b981;
             --error: #ef4444;
+            --mono: 'Courier New', Courier, monospace;
+            --ctl: 28px;                       /* height of inputs and buttons */
         }
-        body { font-family: 'Segoe UI', Tahoma, sans-serif; max-width: 800px; margin: 2rem auto; background: var(--bg); color: var(--text); padding: 0 1rem; }
-        section { background: var(--card); padding: 1.5rem; border-radius: 4px; margin-bottom: 1.5rem; border: 1px solid var(--border); box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.5); }
-        h2 { margin-top: 0; font-weight: 600; letter-spacing: 2px; color: var(--primary); display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+        * { box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, sans-serif; font-size: 14px; max-width: 760px; margin: 0 auto; padding: 6px 10px; background: var(--bg); color: var(--text); line-height: 1.35; }
 
-        .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
-        .input-group { display: flex; flex-direction: column; margin-bottom: 10px; }
-        .index-row { display: flex; gap: 5px; }
+        .topbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+        h1 { margin: 0; font-size: 1rem; font-weight: 600; letter-spacing: 2px; color: var(--primary); }
+        .panels { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-items: start; }
+        @media (min-width: 1000px) {
+            body { max-width: 1400px; }
+            .panels { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+        }
+        section { background: var(--card); padding: 8px 12px 10px; border-radius: 4px; border: 1px solid var(--border); }
+        h2 { margin: 0 0 4px; font-size: 0.8rem; font-weight: 700; letter-spacing: 2px; color: var(--primary); text-transform: uppercase; }
 
-        .label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; margin-bottom: 6px; font-weight: bold; letter-spacing: 0.5px; }
+        .label { display: block; font-size: 0.68rem; color: var(--muted); text-transform: uppercase; margin-bottom: 3px; font-weight: bold; letter-spacing: 0.5px; white-space: nowrap; }
+        .top-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; margin-bottom: 8px; }
+        .index-row, .inline-row { display: flex; gap: 4px; }
+        #genKeyIdx { width: 9.5ch; flex: none; }
 
-        input, textarea { width: 100%; padding: 10px; background: #0f172a; border: 1px solid var(--border); color: #fff; border-radius: 4px; box-sizing: border-box; outline: none; transition: border-color 0.2s; font: inherit; font-size: 0.9rem; }
+        input, textarea { width: 100%; height: var(--ctl); padding: 4px 8px; background: #0f172a; border: 1px solid var(--border); color: #fff; border-radius: 4px; outline: none; transition: border-color 0.2s; font: inherit; font-size: 0.85rem; }
         input:focus, textarea:focus { border-color: var(--primary); }
         input::placeholder, textarea::placeholder { color: #475569; }
         input.field-error, textarea.field-error { border-color: var(--error); }
-        textarea { resize: none; font-family: 'Courier New', Courier, monospace; letter-spacing: 1px; }
+        textarea { height: auto; resize: none; font-family: var(--mono); letter-spacing: 1px; line-height: 1.35; display: block; }
+        #genKeyIdx { font-family: var(--mono); font-weight: bold; letter-spacing: 2px; text-transform: uppercase; }
+        #detIdxText { font-family: var(--mono); font-weight: bold; color: var(--primary); letter-spacing: 2px; }
 
-        /* Disambiguated monospace styling for Key Index fields */
-        #genKeyIdx {
-            font-family: 'Courier New', Courier, monospace;
-            font-weight: bold;
-            letter-spacing: 3px;
-            text-transform: uppercase;
-        }
-        #detIdxText {
-            font-family: 'Courier New', Courier, monospace;
-            font-weight: bold;
-            color: var(--primary);
-            letter-spacing: 2px;
-        }
-
-        button { padding: 12px; background: var(--primary); color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; text-transform: uppercase; font-size: 0.85rem; display: flex; align-items: center; justify-content: center; gap: 8px; transition: background 0.2s; font-family: inherit; }
+        button { height: var(--ctl); padding: 0 12px; background: var(--primary); color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; text-transform: uppercase; font-size: 0.75rem; letter-spacing: 0.5px; display: flex; align-items: center; justify-content: center; gap: 6px; transition: background 0.2s; font-family: inherit; white-space: nowrap; }
         button:hover { background: #2563eb; }
         button:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
         button:disabled { opacity: 0.6; cursor: not-allowed; }
         button.busy { cursor: progress; }
-        button.secondary { background: #475569; width: auto; padding: 0 15px; }
+        button.secondary { background: #475569; }
         button.secondary:hover { background: #64748b; }
         button.full { width: 100%; }
+        #randIdxBtn { width: var(--ctl); padding: 0; flex: none; }
 
-        /* Data fields */
-        .fields-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 8px 0 10px; flex-wrap: wrap; }
+        /* Data fields: header carries the label, the bit meter and the add button */
+        .fields-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
         .fields-head .label { margin: 0; }
-        .field-row { display: grid; grid-template-columns: 150px 1fr 64px 38px; gap: 8px; align-items: center; margin-bottom: 8px; }
-        .field-name { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; font-weight: bold; letter-spacing: 0.5px; }
-        .field-name small { display: block; font-weight: normal; text-transform: none; color: #64748b; letter-spacing: 0; margin-top: 2px; }
-        .field-bits { font-size: 0.7rem; color: #64748b; text-align: right; font-family: 'Courier New', monospace; }
-        .flag-value { color: var(--success); font-weight: bold; font-size: 0.85rem; padding: 10px 0; }
-        button.field-remove { width: 38px; height: 38px; padding: 0; font-size: 1.1rem; }
-        .fields-empty { color: #64748b; font-size: 0.85rem; padding: 6px 0 12px; }
-
-        .add-field { position: relative; }
-        button.add-btn { padding: 8px 12px; }
-        .menu { position: absolute; right: 0; top: calc(100% + 4px); min-width: 280px; max-height: 320px; overflow-y: auto; background: #020617; border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.7); z-index: 15; padding: 4px; }
-        .menu button { width: 100%; justify-content: space-between; background: transparent; text-transform: none; font-weight: normal; padding: 8px 10px; font-size: 0.85rem; text-align: left; }
-        .menu button:hover, .menu button:focus-visible { background: #1e293b; outline: none; }
-        .menu .hint { color: #64748b; font-size: 0.72rem; white-space: nowrap; }
-
-        .meter { display: flex; align-items: center; gap: 10px; margin: 6px 0 15px; }
-        .meter-bar { flex: 1; height: 6px; background: #020617; border: 1px solid var(--border); border-radius: 3px; overflow: hidden; }
+        .meter { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; }
+        .meter-bar { flex: 1; min-width: 30px; height: 5px; background: #020617; border: 1px solid var(--border); border-radius: 3px; overflow: hidden; }
         .meter-fill { height: 100%; width: 0; background: var(--primary); transition: width 0.15s; }
         .meter.over .meter-fill { background: var(--error); }
-        .meter-text { font-size: 0.72rem; color: var(--muted); font-family: 'Courier New', monospace; white-space: nowrap; }
+        .meter-text { font-size: 0.7rem; color: var(--muted); font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .meter.over .meter-text { color: var(--error); font-weight: bold; }
 
-        .result { background: #020617; padding: 15px; border-radius: 4px; margin-top: 15px; word-break: break-all; border: 1px solid var(--primary); font-family: 'Courier New', monospace; color: var(--primary); min-height: 1.5em; line-height: 1.5; }
-        .token-box { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-        .token-box #genOutput { flex: 1 1 auto; min-width: 0; }
-        #genOutput.has-token { max-width: 30.5ch; }
-        .token-group { display: inline-block; margin-right: 0.6em; white-space: nowrap; }
-        button.copy-btn { padding: 8px 12px; flex-shrink: 0; }
-        .verified-head { color: var(--success); font-weight: bold; margin-bottom: 8px; }
-        .result-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 15px; word-break: normal; overflow-wrap: anywhere; }
-        .legacy-note { color: #fbbf24; margin-top: 8px; }
-        .write-hint { font-size: 0.8rem; color: var(--muted); margin-top: 8px; }
+        .field-row { display: grid; grid-template-columns: 118px minmax(0, 1fr) 54px 24px; gap: 6px; align-items: center; margin-bottom: 2px; }
+        .field-name { font-size: 0.68rem; color: var(--muted); text-transform: uppercase; font-weight: bold; letter-spacing: 0.3px; line-height: 1.15; }
+        .field-bits { font-size: 0.68rem; color: var(--dim); text-align: right; font-family: var(--mono); white-space: nowrap; }
+        .flag-value { color: var(--success); font-weight: bold; font-size: 0.8rem; line-height: var(--ctl); padding-left: 9px; }
+        button.field-remove { width: 24px; height: 24px; padding: 0; font-size: 1rem; }
+        .fields-empty { color: var(--dim); font-size: 0.8rem; padding: 2px 0 6px; }
 
-        .segmented { display: flex; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; min-height: 40px; }
-        .segmented button { flex: 1; flex-direction: column; gap: 1px; background: #0f172a; border-radius: 0; padding: 4px 8px; font-size: 0.72rem; color: var(--muted); }
+        .add-field { position: relative; flex: none; }
+        button.add-btn { height: 24px; padding: 0 8px; font-size: 0.7rem; }
+        .menu { position: absolute; right: 0; top: calc(100% + 4px); min-width: 270px; max-height: min(60vh, 420px); overflow-y: auto; background: #020617; border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.7); z-index: 15; padding: 3px; }
+        .menu button { width: 100%; height: auto; justify-content: space-between; background: transparent; text-transform: none; font-weight: normal; letter-spacing: 0; padding: 4px 8px; font-size: 0.8rem; text-align: left; }
+        .menu button:hover, .menu button:focus-visible { background: #1e293b; outline: none; }
+        .menu .hint { color: var(--dim); font-size: 0.7rem; }
+
+        #genBtn { margin-top: 4px; }
+        .result { background: #020617; padding: 5px 10px; border-radius: 4px; margin-top: 5px; word-break: break-all; border: 1px solid var(--primary); font-family: var(--mono); font-size: 0.85rem; color: var(--primary); line-height: 1.4; }
+        .token-box { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+        .token-box #genOutput { flex: 1 1 auto; min-width: 0; }
+        #genOutput.has-token { max-width: 30.5ch; font-size: 0.95rem; }
+        #genOutput.has-token.wide { max-width: 60.5ch; }   /* sticker size: 12 groups per line */
+        .token-group { display: inline-block; margin-right: 0.6em; white-space: nowrap; }
+        button.copy-btn { height: 24px; padding: 0 8px; font-size: 0.7rem; flex-shrink: 0; }
+        .write-hint { font-size: 0.72rem; color: var(--muted); margin-top: 4px; }
+
+        .label-row { display: flex; justify-content: space-between; gap: 8px; }
+        #verInput { margin-bottom: 6px; }
+        #verBtn { flex: none; }
+        .verified-head { color: var(--success); font-weight: bold; margin-bottom: 4px; }
+        .result-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 1px 14px; word-break: normal; overflow-wrap: anywhere; }
+        .result-meta { word-break: normal; overflow-wrap: anywhere; color: var(--muted); border-top: 1px solid var(--border); margin-top: 4px; padding-top: 4px; }
+        .legacy-note { color: #fbbf24; margin-top: 4px; }
+
+        .segmented { display: flex; height: var(--ctl); border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+        .segmented button { height: 100%; background: #0f172a; border-radius: 0; padding: 0 9px; font-size: 0.7rem; color: var(--muted); text-transform: none; letter-spacing: 0; gap: 5px; }
         .segmented button + button { border-left: 1px solid var(--border); }
         .segmented button:hover { background: #1e293b; }
-        .segmented button small { font-weight: normal; text-transform: none; font-size: 0.68rem; color: #64748b; }
+        .segmented button small { font-weight: normal; font-size: 0.66rem; color: var(--dim); font-family: var(--mono); }
         .segmented button[aria-checked="true"] { background: var(--primary); color: #fff; }
         .segmented button[aria-checked="true"] small { color: #dbeafe; }
 
-        .info-btn { cursor: pointer; border: 1px solid var(--primary); padding: 4px 10px; font-size: 0.7rem; color: var(--primary); font-weight: bold; letter-spacing: 1px; border-radius: 4px; background: transparent; }
+        .info-btn { height: 22px; border: 1px solid var(--primary); padding: 0 8px; font-size: 0.65rem; color: var(--primary); letter-spacing: 1px; background: transparent; }
         .info-btn:hover { background: rgba(59, 130, 246, 0.1); }
 
         /* Custom tooltip (replaces the browser-native title tooltip) */
@@ -108,46 +114,51 @@
         @media (hover: hover) { [data-tip]:hover::after { opacity: 1; } }
 
         /* Custom toast (replaces browser-native alert) */
-        .toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); background: var(--card); color: var(--text); border: 1px solid var(--primary); padding: 10px 16px; border-radius: 4px; font-size: 0.9rem; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.6); opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s; z-index: 20; max-width: calc(100% - 2rem); }
+        .toast { position: fixed; left: 50%; bottom: 16px; transform: translate(-50%, 20px); background: var(--card); color: var(--text); border: 1px solid var(--primary); padding: 8px 14px; border-radius: 4px; font-size: 0.85rem; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.6); opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s; z-index: 20; max-width: calc(100% - 2rem); }
         .toast.show { opacity: 1; transform: translate(-50%, 0); }
         .toast.error { border-color: var(--error); }
 
-        dialog { background: var(--card); color: var(--text); border: 1px solid var(--primary); padding: 2rem; max-width: 540px; border-radius: 4px; line-height: 1.6; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.8); }
+        dialog { background: var(--card); color: var(--text); border: 1px solid var(--primary); padding: 1rem 1.25rem; max-width: 620px; max-height: calc(100vh - 2rem); border-radius: 4px; line-height: 1.45; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.8); }
         dialog::backdrop { background: rgba(0, 0, 0, 0.85); }
-        dialog h3 { margin-top: 0; color: var(--primary); font-size: 1.2rem; margin-bottom: 1rem; }
-        dialog p { font-size: 0.9rem; margin-bottom: 0.8rem; color: #cbd5e1; }
+        dialog h3 { margin: 0 0 0.6rem; color: var(--primary); font-size: 1rem; }
+        dialog p { font-size: 0.82rem; margin: 0 0 0.6rem; color: #cbd5e1; }
 
         .invalid { color: var(--error); font-weight: bold; }
-        hr { border: 0; border-top: 1px solid var(--border); margin: 15px 0; }
+        .muted { color: var(--dim); }
 
         @media (max-width: 600px) {
-            body { margin: 1rem auto; }
-            section { padding: 1rem; }
-            dialog { padding: 1.25rem; }
-            .grid-2 { grid-template-columns: 1fr; gap: 0; }
-            .field-row { grid-template-columns: 1fr 56px 38px; gap: 4px 8px; }
-            .field-row .field-name { grid-column: 1 / -1; }
-            .menu { min-width: 0; width: min(300px, calc(100vw - 4rem)); }
-            .result-fields { grid-template-columns: 1fr; }
+            body { padding: 6px; }
+            section { padding: 8px; }
+            .top-row { grid-template-columns: auto minmax(0, 1fr); }
+            .top-row > :first-child { grid-column: 1 / -1; }
+            .segmented { min-width: 0; }
+            .segmented button { flex: 1; min-width: 0; padding: 0 6px; }
+            .field-row { grid-template-columns: 84px minmax(0, 1fr) 50px 24px; gap: 4px; }
+            .field-bits { font-size: 0.62rem; }
+            .field-name { font-size: 0.62rem; }
+            .meter-text { font-size: 0.64rem; }
+            .meter-extra { display: none; }
+            .menu { min-width: 0; width: min(300px, calc(100vw - 2rem)); }
         }
     </style>
 </head>
 <body>
 
-    <h2>
-        AEGIS CRYPTO-FORGE
-        <button type="button" class="info-btn" id="helpBtn">HOW IT WORKS</button>
-    </h2>
+    <header class="topbar">
+        <h1>AEGIS CRYPTO-FORGE</h1>
+        <button type="button" class="info-btn" id="helpBtn">How it works</button>
+    </header>
 
+    <main class="panels">
     <section id="genSection">
-        <div class="input-group">
-            <label class="label" for="genKey">Private Seed (Master Key)</label>
-            <input type="password" id="genKey" placeholder="Enter highly secure master key..." autocomplete="off">
-        </div>
-
-        <div class="grid-2">
-            <div class="input-group">
-                <label class="label" for="genKeyIdx">Key Index (6 Chars)</label>
+        <h2>Forge</h2>
+        <div class="top-row">
+            <div>
+                <label class="label" for="genKey">Private Seed (Master Key)</label>
+                <input type="password" id="genKey" placeholder="Enter highly secure master key..." autocomplete="off">
+            </div>
+            <div>
+                <label class="label" for="genKeyIdx">Key Index</label>
                 <div class="index-row">
                     <input type="text" id="genKeyIdx" maxlength="6" value="A2B3C4" autocomplete="off" spellcheck="false" autocapitalize="characters">
                     <button type="button" class="secondary" id="randIdxBtn" data-tip="Randomize Index" aria-label="Randomize Index">
@@ -158,7 +169,7 @@
                     </button>
                 </div>
             </div>
-            <div class="input-group">
+            <div>
                 <div class="label" id="cardTypeLabel">Card Type</div>
                 <div class="segmented" id="cardType" role="radiogroup" aria-labelledby="cardTypeLabel"></div>
             </div>
@@ -166,39 +177,40 @@
 
         <div class="fields-head">
             <div class="label" id="fieldsLabel">Data Fields</div>
+            <div class="meter" id="meter">
+                <div class="meter-bar" aria-hidden="true"><div class="meter-fill" id="meterFill"></div></div>
+                <span class="meter-text" id="meterText" aria-live="polite">0 / 248 bits</span>
+            </div>
             <div class="add-field">
                 <button type="button" class="secondary add-btn" id="addFieldBtn" aria-haspopup="true" aria-expanded="false" aria-controls="addFieldMenu">+ Add Field</button>
                 <div class="menu" id="addFieldMenu" role="menu" aria-label="Add field" hidden></div>
             </div>
         </div>
         <div id="fieldList" role="group" aria-labelledby="fieldsLabel"></div>
-        <div class="meter" id="meter">
-            <div class="meter-bar" aria-hidden="true"><div class="meter-fill" id="meterFill"></div></div>
-            <span class="meter-text" id="meterText" aria-live="polite">0 / 248 bits</span>
-        </div>
 
         <button type="button" class="full" id="genBtn">Forge Aegis Token</button>
         <div class="result token-box">
-            <div id="genOutput" aria-live="polite">Awaiting generation...</div>
+            <div id="genOutput" aria-live="polite"><span class="muted">Awaiting generation...</span></div>
             <button type="button" class="secondary copy-btn" id="copyBtn" hidden>Copy</button>
         </div>
         <div class="write-hint" id="writeHint" hidden></div>
     </section>
 
     <section id="verSection">
-        <h2 style="font-size: 1.2rem;">TOKEN VERIFICATION</h2>
-        <div class="input-group">
+        <h2>Verify</h2>
+        <div class="label-row">
             <label class="label" for="verInput">Hex Token String (96 or 374 Chars)</label>
-            <textarea id="verInput" rows="3" placeholder="Paste token (spaces and line breaks are ignored)..." autocomplete="off" spellcheck="false" autocapitalize="characters"></textarea>
+            <span class="label">Index: <span id="detIdxText" aria-live="polite">NONE</span></span>
         </div>
-        <div class="input-group">
-            <label class="label" for="verKey">Verification Seed</label>
+        <textarea id="verInput" rows="2" placeholder="Paste token (spaces and line breaks are ignored)..." autocomplete="off" spellcheck="false" autocapitalize="characters"></textarea>
+        <label class="label" for="verKey">Verification Seed</label>
+        <div class="inline-row">
             <input type="password" id="verKey" placeholder="Enter master key" autocomplete="off">
+            <button type="button" id="verBtn">Decrypt &amp; Verify</button>
         </div>
-        <div class="label">Detected Target Index: <span id="detIdxText" aria-live="polite">NONE</span></div>
-        <button type="button" class="full" id="verBtn" style="margin-top: 15px;">Decrypt & Verify Payload</button>
-        <div id="verOutput" class="result" aria-live="polite">Awaiting verification...</div>
+        <div id="verOutput" class="result" aria-live="polite"><span class="muted">Awaiting verification...</span></div>
     </section>
+    </main>
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
@@ -276,19 +288,19 @@ const FMT = {
 // Catalogue size per format marker. The field-set number depends on it, so adding
 // fields means a new marker; keep the old entries so older tokens still decode.
 const MARKER_CATALOGUE = { 5: 23 };
-function makeProfile(id, name, bytes, writeHint) {
+function makeProfile(id, name, short, bytes, writeHint) {
     const bodyBits = bytes * 8 - FMT.MARKER_BITS - FMT.INDEX_BITS - FMT.SEAL_BITS - FMT.CRC_BITS;
     return {
-        id, name, bytes, writeHint,
+        id, name, short, bytes, writeHint,
         hexLen: bytes * 2, preCrcBytes: bytes - 2,
         bodyBits, bodyBytes: Math.ceil(bodyBits / 8),
         fieldBits: bodyBits - FMT.TIME_BITS - FMT.COUNT_BITS
     };
 }
 const PROFILES = [
-    makeProfile('classic', 'MIFARE Classic sector', 48,
+    makeProfile('classic', 'MIFARE Classic sector', 'MIFARE Classic', 48,
         'Write as raw bytes to the 3 data blocks of one sector (32 hex chars per block).'),
-    makeProfile('sticker', 'NFC sticker (NTAG215)', 187,
+    makeProfile('sticker', 'NFC sticker (NTAG215)', 'NFC sticker', 187,
         'Write as an NDEF Text record: paste the hex as the text.')
 ];
 const profileByHexLen = len => PROFILES.find(p => p.hexLen === len) || null;
@@ -434,7 +446,7 @@ function formatAmount(cents) {
 
 const TYPES = {
     uint: {
-        hint: 'Number', placeholder: '0 - 4294967294', inputMode: 'numeric', maxLength: 10,
+        hint: 'Number', placeholder: 'Number, 0 - 4294967294', inputMode: 'numeric', maxLength: 10,
         filter: v => v.replace(/\D/g, ''),
         parse(s) {
             if (!/^\d+$/.test(s)) return err('enter a whole number');
@@ -444,7 +456,7 @@ const TYPES = {
         bits: uintBits, write: writeUint, read: readUint, format: v => v.toString()
     },
     sint: {
-        hint: 'Whole number (+/-)', placeholder: 'e.g. -42', inputMode: 'text', maxLength: 11,
+        hint: 'Whole number (+/-)', placeholder: 'Whole number, e.g. -42', inputMode: 'text', maxLength: 11,
         filter: v => { const neg = v.trimStart().startsWith('-'); v = v.replace(/\D/g, ''); return (neg ? '-' : '') + v; },
         parse(s) {
             if (!/^-?\d+$/.test(s)) return err('enter a whole number');
@@ -455,7 +467,7 @@ const TYPES = {
         format: v => v.toString()
     },
     amount: {
-        hint: 'Amount (2 decimals)', placeholder: 'e.g. 12,50', inputMode: 'decimal', maxLength: 13,
+        hint: 'Amount (2 decimals)', placeholder: 'Amount, e.g. 12,50', inputMode: 'decimal', maxLength: 13,
         filter: v => {
             const neg = v.trimStart().startsWith('-');
             v = v.replace(/[^\d.,]/g, '').replace(',', '.');
@@ -491,7 +503,7 @@ const TYPES = {
         format: formatDateDays
     },
     text: {
-        hint: 'Text, max 31', placeholder: 'A-Z 0-9 . - / space', inputMode: 'text', maxLength: TEXT_MAX,
+        hint: 'Text, max 31', placeholder: 'Text, max 31: A-Z 0-9 . - / space', inputMode: 'text', maxLength: TEXT_MAX,
         filter: v => [...v.toUpperCase()].filter(c => TEXT_ALPHABET.includes(c)).join(''),
         parse(s) {
             s = s.trim();
@@ -742,7 +754,7 @@ const dateFmt = new Intl.DateTimeFormat('nl-NL', { day: '2-digit', month: '2-dig
 const timeFmt = new Intl.DateTimeFormat('nl-NL', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 const formatDutch = d => `${dateFmt.format(d)} ${timeFmt.format(d)}`;
 
-function renderVerified(box, rows, timestamp, legacy) {
+function renderVerified(box, rows, timestamp, legacy, size = '') {
     const parts = [el('div', '✔ AEGIS SEAL VERIFIED', 'verified-head')];
     if (rows.length) {
         const grid = el('div', undefined, 'result-fields');
@@ -755,9 +767,7 @@ function renderVerified(box, rows, timestamp, legacy) {
     } else {
         parts.push(el('div', 'No data fields.'));
     }
-    const forged = el('div');
-    forged.append(el('b', 'Forged:'), ' ' + formatDutch(new Date(timestamp * 1000)));
-    parts.push(el('hr'), forged);
+    parts.push(el('div', [size, 'Forged: ' + formatDutch(new Date(timestamp * 1000))].filter(Boolean).join(' · '), 'result-meta'));
     if (legacy) parts.push(el('div', 'Legacy v2 token: weaker protection. Reissue it in the current format when possible.', 'legacy-note'));
     box.replaceChildren(...parts);
 }
@@ -815,7 +825,8 @@ function updateMeter() {
     const over = used > max;
     $('meter').classList.toggle('over', over);
     $('meterFill').style.width = Math.min(100, used / max * 100) + '%';
-    $('meterText').textContent = `${used} / ${max} bits` + (over ? ' (too much)' : '') + (rows.length ? ` · field list ${listBits}` : '');
+    $('meterText').replaceChildren(`${used} / ${max} bits` + (over ? ' (too much)' : ''));
+    if (rows.length) $('meterText').append(el('span', ` · field list ${listBits}`, 'meter-extra'));
     $('addFieldBtn').disabled = rows.length >= FMT.MAX_FIELDS || rows.length >= FIELDS.length;
     if (!rows.length && !$('fieldList').querySelector('.fields-empty')) {
         $('fieldList').append(el('div', 'No fields. The token will only carry its forge time.', 'fields-empty'));
@@ -829,7 +840,6 @@ function addFieldRow(field, value = '', focus = false) {
     const id = 'field-' + (++rowSeq);
     const row = el('div', undefined, 'field-row');
     const name = el(type.filter ? 'label' : 'div', field.name, 'field-name');
-    name.append(el('small', type.hint));
     let input = null;
     let valueEl;
     if (type.filter) {
@@ -916,6 +926,7 @@ function showToken(hex, profile) {
     const out = $('genOutput');
     out.replaceChildren(...hex.match(/.{4}/g).map(g => el('span', g, 'token-group')));
     out.classList.add('has-token');
+    out.classList.toggle('wide', hex.length > 96);
     out.setAttribute('aria-label', 'Token ' + hex);
     $('copyBtn').hidden = false;
 }
@@ -1045,8 +1056,7 @@ async function verify() {
                 const result = await verifyToken(parsed, seed);
                 if (!result) return showMessage(out, '❌ FAILED: Incorrect Seed or Data.');
                 const fieldRows = result.fields.map(({ field, value }) => [field.name, TYPES[field.type].format(value)]);
-                fieldRows.push(['Token Size', `${profile.hexLen} chars, ${profile.name}`]);
-                renderVerified(out, fieldRows, result.timestamp, false);
+                renderVerified(out, fieldRows, result.timestamp, false, `Token Size: ${profile.hexLen} chars, ${profile.name}`);
             }
         } catch (e) {
             console.error(e);
@@ -1091,11 +1101,12 @@ function setProfile(p, focus = false) {
     updateMeter();
 }
 for (const p of PROFILES) {
-    const b = el('button', p.name);
+    const b = el('button', p.short);
     b.type = 'button';
     b.dataset.id = p.id;
     b.setAttribute('role', 'radio');
-    b.append(el('small', `${p.hexLen} hex chars`));
+    b.setAttribute('aria-label', `${p.name}, ${p.hexLen} hex chars`);
+    b.append(el('small', String(p.hexLen)));
     b.addEventListener('click', () => setProfile(p));
     $('cardType').append(b);
 }

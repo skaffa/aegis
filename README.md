@@ -62,7 +62,7 @@ The first line loads the key into the reader, the second logs in to sector 15 wi
 ## Printing (QR code and sticker text)
 
 - Uppercase hex fits a QR code's compact alphanumeric mode. A 96-character token needs about QR version 5 at medium error correction (37×37 modules); a 374-character token needs about version 12 (65×65). Put the bare string in the QR, without spaces.
-- For printed text, use the page's layout: groups of 4, 6 groups per line. A 96-character token is 4 lines.
+- For printed text, use the page's layout: groups of 4, 6 groups per line, so a 96-character token is 4 lines. The page shows sticker-size tokens 12 groups per line (8 lines) to save space.
 
 ## Token format (v5)
 
