@@ -88,6 +88,15 @@
         .verified-head { color: var(--success); font-weight: bold; margin-bottom: 8px; }
         .result-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 15px; word-break: normal; overflow-wrap: anywhere; }
         .legacy-note { color: #fbbf24; margin-top: 8px; }
+        .write-hint { font-size: 0.8rem; color: var(--muted); margin-top: 8px; }
+
+        .segmented { display: flex; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; min-height: 40px; }
+        .segmented button { flex: 1; flex-direction: column; gap: 1px; background: #0f172a; border-radius: 0; padding: 4px 8px; font-size: 0.72rem; color: var(--muted); }
+        .segmented button + button { border-left: 1px solid var(--border); }
+        .segmented button:hover { background: #1e293b; }
+        .segmented button small { font-weight: normal; text-transform: none; font-size: 0.68rem; color: #64748b; }
+        .segmented button[aria-checked="true"] { background: var(--primary); color: #fff; }
+        .segmented button[aria-checked="true"] small { color: #dbeafe; }
 
         .info-btn { cursor: pointer; border: 1px solid var(--primary); padding: 4px 10px; font-size: 0.7rem; color: var(--primary); font-weight: bold; letter-spacing: 1px; border-radius: 4px; background: transparent; }
         .info-btn:hover { background: rgba(59, 130, 246, 0.1); }
@@ -149,6 +158,10 @@
                     </button>
                 </div>
             </div>
+            <div class="input-group">
+                <div class="label" id="cardTypeLabel">Card Type</div>
+                <div class="segmented" id="cardType" role="radiogroup" aria-labelledby="cardTypeLabel"></div>
+            </div>
         </div>
 
         <div class="fields-head">
@@ -169,13 +182,14 @@
             <div id="genOutput" aria-live="polite">Awaiting generation...</div>
             <button type="button" class="secondary copy-btn" id="copyBtn" hidden>Copy</button>
         </div>
+        <div class="write-hint" id="writeHint" hidden></div>
     </section>
 
     <section id="verSection">
         <h2 style="font-size: 1.2rem;">TOKEN VERIFICATION</h2>
         <div class="input-group">
-            <label class="label" for="verInput">Hex Token String (96 Chars)</label>
-            <textarea id="verInput" rows="3" placeholder="Paste 96-character token (spaces and line breaks are ignored)..." autocomplete="off" spellcheck="false" autocapitalize="characters"></textarea>
+            <label class="label" for="verInput">Hex Token String (96 or 392 Chars)</label>
+            <textarea id="verInput" rows="3" placeholder="Paste token (spaces and line breaks are ignored)..." autocomplete="off" spellcheck="false" autocapitalize="characters"></textarea>
         </div>
         <div class="input-group">
             <label class="label" for="verKey">Verification Seed</label>
@@ -190,10 +204,10 @@
 
     <dialog id="helpDialog" aria-labelledby="helpTitle">
         <h3 id="helpTitle">System Architecture v4</h3>
-        <p><strong>Token:</strong> 96 hexadecimal characters (48 bytes), exactly one MIFARE Classic sector as raw bytes. The same hex goes in the QR code and on the sticker. Everything needed to verify is in the token itself.</p>
+        <p><strong>Token:</strong> Pick the card type. <em>MIFARE Classic sector:</em> 96 hex characters (48 bytes), written as raw bytes to one sector. <em>NFC sticker (NTAG215):</em> 392 hex characters (196 bytes), written as an NDEF Text record; big enough for any combination of fields. The same hex goes in the QR code and on the printed sticker. Everything needed to verify is in the token itself.</p>
         <p><strong>Master Seed:</strong> The private password. Before use it is stretched with PBKDF2-SHA256 (600,000 rounds), so guessing it from a captured token is slow. A long, random seed is still the real protection.</p>
         <p><strong>Key Index:</strong> A 6-character identifier (randomizer excludes 0, 1, I, L, O). Readable without the seed, so you know which master key a token belongs to, but masked differently in every token. It is part of the seal: changing it breaks verification.</p>
-        <p><strong>Data Fields:</strong> Pick up to 15 fields; 248 bits are available. Each field costs a 4-bit code (the first 15 fields in the list) or an 8-bit code (the rest), plus its value:
+        <p><strong>Data Fields:</strong> Pick up to 15 fields; 248 bits are available on a MIFARE Classic sector, 1,432 on a sticker. Each field costs a 4-bit code (the first 15 fields in the list) or an 8-bit code (the rest), plus its value:
             <br>- <strong>Number:</strong> sizes itself; 5 bits plus the value's own length (0 to 4,294,967,294).
             <br>- <strong>Whole number (+/-) and Amount:</strong> the same, with a sign; Amount keeps 2 decimals.
             <br>- <strong>Date:</strong> 16 bits (01-01-2025 to 2204).
@@ -213,8 +227,12 @@
 'use strict';
 
 /* =====================================================================
- * TOKEN FORMAT v4: 96 hex chars = 48 bytes = 384 bits (one MIFARE Classic
- * sector of raw data; the same hex is printed on the sticker and in the QR).
+ * TOKEN FORMAT v4. Two sizes, identical layout; only the field space differs
+ * and the hex length tells them apart:
+ *   classic  96 hex =  48 bytes: one MIFARE Classic sector of raw data
+ *   sticker 392 hex = 196 bytes: NDEF Text record on an NTAG215 sticker; sized so
+ *                     every possible field combination fits (1430 bits max)
+ * The numbers below are for the classic size (sticker: body 1468, fields 1432).
  *
  *  bits  field
  *     4  format marker      0100 = v4
@@ -242,13 +260,28 @@ const $ = id => document.getElementById(id);
 
 const V4 = {
     MARKER: 4, MARKER_BITS: 4, INDEX_BITS: 32, TIME_BITS: 32, COUNT_BITS: 4,
-    FIELD_BITS: 248, SEAL_BITS: 48, CRC_BITS: 16,
-    BODY_BITS: 284,                    // TIME + COUNT + FIELD
-    TOKEN_BYTES: 48, TOKEN_HEX: 96, PRE_CRC_BYTES: 46,
+    SEAL_BITS: 48, CRC_BITS: 16,
     MAX_FIELDS: 15,
     KDF_ITERATIONS: 600000,
     KDF_SALT_PREFIX: 'aegis-crypto-forge/v4/'
 };
+function makeProfile(id, name, bytes, writeHint) {
+    const bodyBits = bytes * 8 - V4.MARKER_BITS - V4.INDEX_BITS - V4.SEAL_BITS - V4.CRC_BITS;
+    return {
+        id, name, bytes, writeHint,
+        hexLen: bytes * 2, preCrcBytes: bytes - 2,
+        bodyBits, bodyBytes: Math.ceil(bodyBits / 8),
+        fieldBits: bodyBits - V4.TIME_BITS - V4.COUNT_BITS
+    };
+}
+const PROFILES = [
+    makeProfile('classic', 'MIFARE Classic sector', 48,
+        'Write as raw bytes to the 3 data blocks of one sector (32 hex chars per block).'),
+    makeProfile('sticker', 'NFC sticker (NTAG215)', 196,
+        'Write as an NDEF Text record: paste the hex as the text.')
+];
+const profileByHexLen = len => PROFILES.find(p => p.hexLen === len) || null;
+let activeProfile = PROFILES[0];
 const LEGACY_HEX = 44;
 const INDEX_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const RANDOM_INDEX_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';   // excludes 0, 1, I, L, O
@@ -496,17 +529,18 @@ async function deriveKeys(seed, index) {
     return { mac: await subKey('aegis/v4/mac'), enc: await subKey('aegis/v4/enc') };
 }
 
-async function computeSeal(macKey, indexVal, body) {
-    const msg = concatBytes([V4.MARKER], bigToBytes(indexVal, 4), bigToBytes(body, 36));
+async function computeSeal(macKey, indexVal, body, profile) {
+    const msg = concatBytes([V4.MARKER], bigToBytes(indexVal, 4), bigToBytes(body, profile.bodyBytes));
     const sig = new Uint8Array(await crypto.subtle.sign('HMAC', macKey, msg));
     return bytesToBig(sig.slice(0, V4.SEAL_BITS / 8));
 }
 
-async function bodyKeystream(encKey, seal) {
+async function bodyKeystream(encKey, seal, profile) {
     const sealBytes = bigToBytes(seal, V4.SEAL_BITS / 8);
-    const block = async n => new Uint8Array(await crypto.subtle.sign('HMAC', encKey, concatBytes(sealBytes, [n])));
-    const stream = concatBytes(await block(1), await block(2));              // 512 bits
-    return bytesToBig(stream) >> BigInt(512 - V4.BODY_BITS);
+    const blocks = Math.ceil(profile.bodyBits / 256);                        // 256 bits per HMAC block
+    const parts = [];
+    for (let n = 1; n <= blocks; n++) parts.push(new Uint8Array(await crypto.subtle.sign('HMAC', encKey, concatBytes(sealBytes, [n]))));
+    return bytesToBig(concatBytes(...parts)) >> BigInt(blocks * 256 - profile.bodyBits);
 }
 
 // Public (seedless) mask so the index differs per token but stays readable.
@@ -515,20 +549,20 @@ async function indexMask(seal) {
     return bytesToBig(h.slice(0, 4));
 }
 
-function encodeFields(timestamp, entries) {
+function encodeFields(timestamp, entries, profile) {
     const w = new BitWriter().write(timestamp, V4.TIME_BITS).write(entries.length, V4.COUNT_BITS);
     for (const { field, value } of entries) {
         writeCode(w, field.code);
         TYPES[field.type].write(w, value);
     }
     const used = w.bits - V4.TIME_BITS - V4.COUNT_BITS;
-    if (used > V4.FIELD_BITS) throw new RangeError('Fields do not fit');
-    w.write(0, V4.BODY_BITS - w.bits);                                       // zero padding
+    if (used > profile.fieldBits) throw new RangeError('Fields do not fit');
+    w.write(0, profile.bodyBits - w.bits);                                       // zero padding
     return w.value;
 }
 
-function decodeFields(body) {
-    const r = new BitReader(body, V4.BODY_BITS);
+function decodeFields(body, profile) {
+    const r = new BitReader(body, profile.bodyBits);
     const timestamp = Number(r.read(V4.TIME_BITS));
     const count = Number(r.read(V4.COUNT_BITS));
     const fields = [];
@@ -540,42 +574,43 @@ function decodeFields(body) {
     return { timestamp, fields };
 }
 
-async function buildToken({ seed, index, timestamp, entries }) {
+async function buildToken({ seed, index, timestamp, entries, profile }) {
     const indexVal = packIndex(index);
-    const body = encodeFields(timestamp, entries);
+    const body = encodeFields(timestamp, entries, profile);
     const keys = await deriveKeys(seed, index);
-    const seal = await computeSeal(keys.mac, indexVal, body);
-    const ciphertext = body ^ await bodyKeystream(keys.enc, seal);
+    const seal = await computeSeal(keys.mac, indexVal, body, profile);
+    const ciphertext = body ^ await bodyKeystream(keys.enc, seal, profile);
     const maskedIndex = indexVal ^ await indexMask(seal);
     const w = new BitWriter()
         .write(V4.MARKER, V4.MARKER_BITS).write(maskedIndex, V4.INDEX_BITS)
-        .write(ciphertext, V4.BODY_BITS).write(seal, V4.SEAL_BITS);
-    const bytes = new Uint8Array(V4.TOKEN_BYTES);
-    bytes.set(bigToBytes(w.value, V4.PRE_CRC_BYTES));
-    const crc = calcCRC16(bytes.subarray(0, V4.PRE_CRC_BYTES));
-    bytes[46] = crc >> 8;
-    bytes[47] = crc & 0xFF;
+        .write(ciphertext, profile.bodyBits).write(seal, V4.SEAL_BITS);
+    const bytes = new Uint8Array(profile.bytes);
+    bytes.set(bigToBytes(w.value, profile.preCrcBytes));
+    const crc = calcCRC16(bytes.subarray(0, profile.preCrcBytes));
+    bytes[profile.bytes - 2] = crc >> 8;
+    bytes[profile.bytes - 1] = crc & 0xFF;
     return bytesToHex(bytes);
 }
 
 // Seedless part of decoding: CRC check and index recovery.
-async function parseToken(bytes) {
-    const crc = calcCRC16(bytes.subarray(0, V4.PRE_CRC_BYTES));
-    if (crc !== ((bytes[46] << 8) | bytes[47])) return { crcOk: false };
-    const r = new BitReader(bytesToBig(bytes.subarray(0, V4.PRE_CRC_BYTES)), V4.PRE_CRC_BYTES * 8);
+async function parseToken(bytes, profile) {
+    const n = profile.bytes;
+    const crc = calcCRC16(bytes.subarray(0, profile.preCrcBytes));
+    if (crc !== ((bytes[n - 2] << 8) | bytes[n - 1])) return { crcOk: false };
+    const r = new BitReader(bytesToBig(bytes.subarray(0, profile.preCrcBytes)), profile.preCrcBytes * 8);
     const marker = Number(r.read(V4.MARKER_BITS));
     const maskedIndex = r.read(V4.INDEX_BITS);
-    const ciphertext = r.read(V4.BODY_BITS);
+    const ciphertext = r.read(profile.bodyBits);
     const seal = r.read(V4.SEAL_BITS);
     const indexVal = maskedIndex ^ await indexMask(seal);
-    return { crcOk: true, marker, indexVal, index: unpackIndex(indexVal), ciphertext, seal };
+    return { crcOk: true, profile, marker, indexVal, index: unpackIndex(indexVal), ciphertext, seal };
 }
 
 async function verifyToken(parsed, seed) {
     const keys = await deriveKeys(seed, parsed.index);
-    const body = parsed.ciphertext ^ await bodyKeystream(keys.enc, parsed.seal);
-    if (await computeSeal(keys.mac, parsed.indexVal, body) !== parsed.seal) return null;
-    return decodeFields(body);
+    const body = parsed.ciphertext ^ await bodyKeystream(keys.enc, parsed.seal, parsed.profile);
+    if (await computeSeal(keys.mac, parsed.indexVal, body, parsed.profile) !== parsed.seal) return null;
+    return decodeFields(body, parsed.profile);
 }
 
 /* ---------------- Legacy v2 (44 chars, verification only) ----------------
@@ -714,10 +749,11 @@ function updateMeter() {
         r.bitsEl.textContent = b === null ? '— bits' : `${b} bits`;
         if (b !== null) used += b;
     }
-    const over = used > V4.FIELD_BITS;
+    const max = activeProfile.fieldBits;
+    const over = used > max;
     $('meter').classList.toggle('over', over);
-    $('meterFill').style.width = Math.min(100, used / V4.FIELD_BITS * 100) + '%';
-    $('meterText').textContent = `${used} / ${V4.FIELD_BITS} bits` + (over ? ' (too much)' : '');
+    $('meterFill').style.width = Math.min(100, used / max * 100) + '%';
+    $('meterText').textContent = `${used} / ${max} bits` + (over ? ' (too much)' : '');
     $('addFieldBtn').disabled = rows.length >= V4.MAX_FIELDS || rows.length >= FIELDS.length;
     if (!rows.length && !$('fieldList').querySelector('.fields-empty')) {
         $('fieldList').append(el('div', 'No fields. The token will only carry its forge time.', 'fields-empty'));
@@ -809,8 +845,10 @@ document.addEventListener('pointerdown', e => {
 
 let currentToken = '';
 
-function showToken(hex) {
+function showToken(hex, profile) {
     currentToken = hex;
+    $('writeHint').textContent = `${profile.name}, ${hex.length} chars. ${profile.writeHint}`;
+    $('writeHint').hidden = false;
     const out = $('genOutput');
     out.replaceChildren(...hex.match(/.{4}/g).map(g => el('span', g, 'token-group')));
     out.classList.add('has-token');
@@ -823,6 +861,7 @@ function showGenError(text) {
     const out = $('genOutput');
     out.classList.remove('has-token');
     out.removeAttribute('aria-label');
+    $('writeHint').hidden = true;
     showMessage(out, text);
     $('copyBtn').hidden = true;
 }
@@ -846,7 +885,8 @@ async function generate() {
         entries.push({ field: r.field, value: p.value });
         used += codeBits(r.field.code) + TYPES[r.field.type].bits(p.value);
     }
-    if (used > V4.FIELD_BITS) problems.push([null, `Fields use ${used} of ${V4.FIELD_BITS} bits. Remove or shorten a field.`]);
+    const profile = activeProfile;
+    if (used > profile.fieldBits) problems.push([null, `Fields use ${used} of ${profile.fieldBits} bits. Remove or shorten a field, or pick a larger card type.`]);
 
     if (problems.length) {
         problems.forEach(([input]) => input && markField(input, true));
@@ -857,7 +897,7 @@ async function generate() {
 
     await withBusy($('genBtn'), 'Forging…', async () => {
         try {
-            showToken(await buildToken({ seed, index, timestamp: Math.floor(Date.now() / 1000), entries }));
+            showToken(await buildToken({ seed, index, timestamp: Math.floor(Date.now() / 1000), entries, profile }), profile);
         } catch (e) {
             console.error(e);
             showGenError('GENERATION ERROR');
@@ -898,8 +938,9 @@ async function autoDetectIndex() {
 async function detectIndexText(hex) {
     if (!hex || !/^[0-9A-F]+$/.test(hex)) return 'NONE';
     if (parseInt(hex[0], 16) >= 8) return hex.length >= 12 ? legacyIndex(hexToBytes(hex.slice(0, 12))) : 'NONE';
-    if (hex.length !== V4.TOKEN_HEX) return 'NONE';
-    const parsed = await parseToken(hexToBytes(hex));
+    const profile = profileByHexLen(hex.length);
+    if (!profile) return 'NONE';
+    const parsed = await parseToken(hexToBytes(hex), profile);
     return parsed.crcOk && parsed.marker === V4.MARKER && parsed.index ? parsed.index : 'NONE';
 }
 
@@ -909,8 +950,10 @@ async function verify() {
     const hex = cleanToken($('verInput').value);
 
     if (!/^[0-9A-F]*$/.test(hex)) return showMessage(out, 'ERROR: Token contains non-hex characters (only 0-9 and A-F allowed).');
-    if (hex.length !== V4.TOKEN_HEX && hex.length !== LEGACY_HEX) {
-        return showMessage(out, `ERROR: Invalid token length (Expected 96 chars, or 44 for older tokens; got ${hex.length}).`);
+    const profile = profileByHexLen(hex.length);
+    if (!profile && hex.length !== LEGACY_HEX) {
+        const sizes = PROFILES.map(p => p.hexLen).join(' or ');
+        return showMessage(out, `ERROR: Invalid token length (Expected ${sizes} chars, or 44 for older tokens; got ${hex.length}).`);
     }
 
     const bytes = hexToBytes(hex);
@@ -920,7 +963,7 @@ async function verify() {
         if (parseInt(hex[0], 16) < 8) return showMessage(out, '❌ UNSUPPORTED TOKEN FORMAT');
         if (!legacyCrcOk(bytes)) return showMessage(out, '❌ CRC CHECK FAILED (Typo or Corruption Detected)');
     } else {
-        parsed = await parseToken(bytes);
+        parsed = await parseToken(bytes, profile);
         if (!parsed.crcOk) return showMessage(out, '❌ CRC CHECK FAILED (Typo or Corruption Detected)');
         if (parsed.marker !== V4.MARKER) return showMessage(out, '❌ UNSUPPORTED TOKEN FORMAT');
         if (!parsed.index) return showMessage(out, '❌ FAILED: Invalid key index in token.');
@@ -938,6 +981,7 @@ async function verify() {
                 const result = await verifyToken(parsed, seed);
                 if (!result) return showMessage(out, '❌ FAILED: Incorrect Seed or Data.');
                 const fieldRows = result.fields.map(({ field, value }) => [field.name, TYPES[field.type].format(value)]);
+                fieldRows.push(['Token Size', `${profile.hexLen} chars, ${profile.name}`]);
                 renderVerified(out, fieldRows, result.timestamp, false);
             }
         } catch (e) {
@@ -956,8 +1000,10 @@ $('genBtn').addEventListener('click', generate);
 $('copyBtn').addEventListener('click', copyToken);
 $('verBtn').addEventListener('click', verify);
 $('verInput').addEventListener('input', autoDetectIndex);
-// Let the token box grow so a pasted 96-char token is always fully visible.
-$('verInput').addEventListener('input', e => { e.target.style.height = 'auto'; e.target.style.height = e.target.scrollHeight + 2 + 'px'; });
+// Let the token box grow so a pasted token is always fully visible.
+function fitTokenBox() { const t = $('verInput'); t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; }
+$('verInput').addEventListener('input', fitTokenBox);
+window.addEventListener('resize', fitTokenBox);
 
 // Enter submits: any text input in the generator forges; the token box or seed verifies.
 $('genSection').addEventListener('keydown', e => {
@@ -968,6 +1014,33 @@ for (const id of ['verInput', 'verKey']) {
         if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); verify(); }
     });
 }
+
+// Card type selector (custom radio group).
+function setProfile(p, focus = false) {
+    activeProfile = p;
+    for (const b of $('cardType').children) {
+        const on = b.dataset.id === p.id;
+        b.setAttribute('aria-checked', String(on));
+        b.tabIndex = on ? 0 : -1;
+        if (on && focus) b.focus();
+    }
+    updateMeter();
+}
+for (const p of PROFILES) {
+    const b = el('button', p.name);
+    b.type = 'button';
+    b.dataset.id = p.id;
+    b.setAttribute('role', 'radio');
+    b.append(el('small', `${p.hexLen} hex chars`));
+    b.addEventListener('click', () => setProfile(p));
+    $('cardType').append(b);
+}
+$('cardType').addEventListener('keydown', e => {
+    const i = PROFILES.indexOf(activeProfile);
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); setProfile(PROFILES[(i + 1) % PROFILES.length], true); }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); setProfile(PROFILES[(i - 1 + PROFILES.length) % PROFILES.length], true); }
+});
+setProfile(PROFILES[0]);
 
 // Starting fields: the same data the old fixed form had.
 addFieldRow(FIELDS[0], '101');

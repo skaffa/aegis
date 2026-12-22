@@ -1,0 +1,135 @@
+# Aegis Crypto-Forge
+
+A single web page (`index.html`) that makes ("forges") and checks signed, encrypted tokens for NFC cards, QR codes and printed stickers. Everything runs in the browser using its built-in crypto. There is no server and no library to install.
+
+A token is a hex string. The same string goes on the NFC chip, in the QR code and on the printed sticker. Everything needed to verify it is inside the token; it is not tied to any card or card ID.
+
+## Using the page
+
+Open `index.html` in a browser (Chrome, Edge or Firefox). Opening it straight from disk works; on a web server it must be served over `https://`, or the browser hides the crypto functions the page needs.
+
+**Forge a token**
+1. Enter the **master seed**. This is the only secret; anyone with it can make valid tokens.
+2. Enter a 6-character **key index**, or press the dice for a random one. It tells you later which seed a token belongs to.
+3. Pick the **card type** (see below).
+4. Add the **data fields** you want with **+ Add Field**. The meter shows how many bits are left.
+5. Press **Forge Aegis Token**, then **Copy**. Copy gives the bare hex string without spaces.
+
+**Verify a token**
+Paste the token (spaces and line breaks are ignored), enter the seed and press **Decrypt & Verify Payload**. The detected key index appears as soon as the whole token is in, before the seed is entered. A typo is caught by the checksum even without the seed.
+
+## Card types
+
+| Card type | Token length | How to write it |
+|---|---|---|
+| MIFARE Classic sector | 96 hex chars = 48 bytes | Raw bytes in the 3 data blocks of one sector |
+| NFC sticker (NTAG215) | 392 hex chars = 196 bytes | An NDEF Text record containing the hex |
+
+The verifier accepts both lengths. A 96-character token also fits as a Text record on any NTAG213/215/216 sticker (106 bytes as NDEF), so one size can serve both card types. The 392-character size is large enough for *every* possible combination of fields (at most 1,430 bits).
+
+## Writing to cards with a phone
+
+### MIFARE Classic 1K (raw sector)
+
+- You need an **Android phone that supports MIFARE Classic**. Many phones can't (support needs an NXP NFC chip), and iPhones can't write MIFARE Classic at all.
+- App: **MIFARE Classic Tool** (MCT).
+- Split the 96 characters into three parts of 32 and write them to **blocks 0, 1 and 2** of one sector. In MCT: *Write Tag → Write Block*, then enter the sector, block and data, and pick a key file that contains the sector's key.
+- **Never write block 3** of a sector (the "sector trailer"). It holds the keys and permissions, and a wrong value can lock the sector for good.
+- **Which sector:** use **sector 15**. Cards formatted for phones (NDEF) keep their phone-readable data from sector 1 onward and never reach sector 15.
+- **Keys:** cards formatted for phones use Key A `D3F7D3F7D3F7` for sectors 1–15 (sector 0: `A0A1A2A3A4A5`). Blank cards use `FFFFFFFFFFFF`. These are public keys and MCT's standard key file includes them.
+- **To check:** read the sector back (*Read Tag*), join its blocks 0–2 into one 96-character string and verify it in the page.
+
+### NFC sticker (NTAG215, NDEF Text)
+
+- Any NDEF writer app works, for example **NFC Tools** (Android and iPhone): *Write → Add a record → Text*, paste the token, then *Write*. This replaces whatever is on the sticker.
+- To check, read the sticker with the same app, copy the text and verify it in the page.
+
+### From a PC (ACR122U reader)
+
+With `opensc-tool` (part of OpenSC) and `pcscd` running, writing sector 15 (blocks 60–62) of a phone-formatted MIFARE Classic 1K looks like this. Replace the three 16-byte block values with your token, split into three parts of 32 hex characters:
+
+```bash
+opensc-tool -r 0 \
+  -s 'FF 82 00 00 06 D3 F7 D3 F7 D3 F7' \
+  -s 'FF 86 00 00 05 01 00 3C 60 00' \
+  -s 'FF D6 00 3C 10 <block 60: 16 bytes>' \
+  -s 'FF D6 00 3D 10 <block 61: 16 bytes>' \
+  -s 'FF D6 00 3E 10 <block 62: 16 bytes>'
+```
+
+The first line loads the key into the reader, the second logs in to sector 15 with Key A, and the last three write the blocks. Read them back with `FF B0 00 3C 10`, `FF B0 00 3D 10` and `FF B0 00 3E 10`. Every reply should end in `SW1=0x90, SW2=0x00`; `0x63` means the key or the login was refused.
+
+## Printing (QR code and sticker text)
+
+- Uppercase hex fits a QR code's compact alphanumeric mode. A 96-character token needs about QR version 5 at medium error correction (37×37 modules); a 392-character token needs about version 12 (65×65). Put the bare string in the QR, without spaces.
+- For printed text, use the page's layout: groups of 4, 6 groups per line. A 96-character token is 4 lines.
+
+## Token format (v4)
+
+| Bits | Part | Notes |
+|---|---|---|
+| 4 | Format marker | `0100` = v4, so every token starts with `4` |
+| 32 | Key index | 6 chars of A–Z/0–9 packed base-36, XOR a public mask derived from the seal. Readable without the seed, but looks different in every token |
+| body | Encrypted body | forge time (32 bits, Unix seconds) + field count (4 bits) + fields + zero padding |
+| 48 | Seal | HMAC-SHA256 over marker, index and body, cut to 48 bits |
+| 16 | CRC-16 | CRC-16/CCITT-FALSE over everything before it; catches typos without the seed |
+
+The body is 284 bits for the MIFARE size (248 bits for fields) and 1,468 bits for the sticker size (1,432 for fields). The token length tells the two apart.
+
+**Keys:** PBKDF2-SHA256 (600,000 rounds) of the seed, with `aegis-crypto-forge/v4/` + key index as salt, split with HKDF into a signing key and an encryption key.
+**Encryption:** the body is XORed with a keystream of HMAC-SHA256(encryption key, seal ‖ counter). The seal doubles as the per-token randomizer, so no separate salt is stored. As a result, identical data forged in the same second gives an identical token.
+
+### Fields
+
+Each field is a code followed by a value. Codes 0–14 cost 4 bits; the rest cost 8 bits (an escape value of 15 plus 4 more bits). A token holds up to 15 fields.
+
+| Code | Field | Type | | Code | Field | Type |
+|---|---|---|---|---|---|---|
+| 0 | Internal ID | Number | | 12 | Flag 1 | Flag |
+| 1 | Version | Text | | 13 | Flag 2 | Flag |
+| 2 | Project Type | Number | | 14 | Flag 3 | Flag |
+| 3 | Location | Number | | 15 | Flag 4 | Flag |
+| 4 | Expiry Date | Date | | 16 | Number A | Whole number (+/-) |
+| 5 | Valid From | Date | | 17 | Number B | Whole number (+/-) |
+| 6 | Serial / Batch | Text | | 18 | Number C | Whole number (+/-) |
+| 7 | Name / Label | Text | | 19 | Text A | Text |
+| 8 | Quantity | Number | | 20 | Text B | Text |
+| 9 | Amount | Amount | | 21 | Date A | Date |
+| 10 | Level / Tier | Number | | 22 | Date B | Date |
+| 11 | Note | Text | | | | |
+
+| Type | Encoding | Range | Cost |
+|---|---|---|---|
+| Number | 5-bit length *n*, then *n* bits of value+1 without its leading 1 | 0 – 4,294,967,294 | 5–36 bits (101 → 11) |
+| Whole number (+/-) | Zigzag (0, −1, 1, −2, …) then Number | ±2,147,483,647 | 5–36 bits |
+| Amount | Cents, zigzag, then Number; shown Dutch style (`-1.234,50`) | ±21.474.836,47 | 5–36 bits |
+| Date | Days since 01-01-2025 | up to 07-06-2204 | 16 bits |
+| Text | 5-bit length, then 3 chars per 16 bits (a leftover 2 chars → 11 bits, 1 char → 6) from ` A–Z 0–9 . - /` | up to 31 chars | 5–171 bits |
+| Flag | Nothing: being present means "yes" | – | 0 bits |
+
+**Adding fields:** add new fields to the **end** of `FIELDS` in `index.html`. Never reorder or remove entries; a field's position is its code, so changing it would make existing tokens decode wrongly.
+
+### Older tokens
+
+44-character tokens from the original version of the page (format v2) can still be **verified**, and are marked as legacy. They can no longer be made. Their protection is much weaker: the seed is used without stretching, the signature is only 24 bits and the scrambling repeats. Reissue them in the current format.
+
+## Security notes
+
+- **The seed is the only real protection.** Use a long, random seed. Each guess costs an attacker 600,000 rounds of key stretching, but a short or common seed can still be guessed from a single token.
+- **MIFARE Classic keys don't protect the data.** The card's built-in encryption (Crypto1) is broken, and phone-formatted cards use public keys anyway. Anyone can read, wipe or overwrite a sector. They can't forge a valid token, but they can erase one or copy a valid token from another card.
+- **Tokens can be copied by design.** They are deliberately not tied to a card or its ID, so the same token verifies wherever it is read: chip, QR code or sticker.
+- **Test seed:** `aegis-test-seed-2026` (index `TEST01`) is published here and was used for the test token in sector 15 of the test card. Never use it for real cards.
+
+## Tests
+
+`tests/e2e.js` runs the page in headless Chromium. It covers both card types, every field type at its limits, 3,000 random encode/decode round trips, tampered and mistyped tokens, the legacy format, the custom menus, and the layout on phone and desktop widths.
+
+```bash
+npm install --no-save playwright && npx playwright install chromium
+```
+
+```bash
+node tests/e2e.js
+```
+
+It ends with `ALL PASSED`, or prints `FAIL` lines and exits with code 1.
