@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Aegis Crypto-Forge | Secure Token Generator</title>
     <style>
         :root {
@@ -15,17 +16,19 @@
         }
         body { font-family: 'Segoe UI', Tahoma, sans-serif; max-width: 800px; margin: 2rem auto; background: var(--bg); color: var(--text); padding: 0 1rem; }
         section { background: var(--card); padding: 1.5rem; border-radius: 4px; margin-bottom: 1.5rem; border: 1px solid var(--border); box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.5); }
-        h2 { margin-top: 0; font-weight: 600; letter-spacing: 2px; color: var(--primary); display: flex; justify-content: space-between; align-items: center; }
+        h2 { margin-top: 0; font-weight: 600; letter-spacing: 2px; color: var(--primary); display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 
         .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
         .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 15px; margin-bottom: 15px; }
         .input-group { display: flex; flex-direction: column; margin-bottom: 10px; }
+        .index-row { display: flex; gap: 5px; }
 
         .label { font-size: 0.75rem; color: #94a3b8; text-transform: uppercase; margin-bottom: 6px; font-weight: bold; letter-spacing: 0.5px; }
 
         input { width: 100%; padding: 10px; background: #0f172a; border: 1px solid var(--border); color: #fff; border-radius: 4px; box-sizing: border-box; outline: none; transition: border-color 0.2s; }
         input:focus { border-color: var(--primary); }
         input::placeholder { color: #475569; }
+        input.field-error { border-color: var(--error); }
 
         /* Disambiguated monospace styling for Key Index fields */
         #genKeyIdx {
@@ -43,13 +46,34 @@
 
         button { padding: 12px; background: var(--primary); color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; text-transform: uppercase; font-size: 0.85rem; display: flex; align-items: center; justify-content: center; gap: 8px; transition: background 0.2s; }
         button:hover { background: #2563eb; }
+        button:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
+        button:disabled { opacity: 0.6; cursor: progress; }
         button.secondary { background: #475569; width: auto; padding: 0 15px; }
         button.secondary:hover { background: #64748b; }
+        button.full { width: 100%; }
 
         .result { background: #020617; padding: 15px; border-radius: 4px; margin-top: 15px; word-break: break-all; border: 1px solid var(--primary); font-family: 'Courier New', monospace; color: var(--primary); min-height: 1.5em; line-height: 1.5; }
+        .token-box { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+        .token-box #genOutput { flex: 1; min-width: 0; }
+        .token-group { display: inline-block; margin-right: 0.6em; white-space: nowrap; }
+        .token-group:last-child { margin-right: 0; }
+        button.copy-btn { padding: 8px 12px; flex-shrink: 0; font-family: 'Segoe UI', Tahoma, sans-serif; }
+        .verified-head { color: var(--success); font-weight: bold; margin-bottom: 5px; }
+        .legacy-note { color: #fbbf24; margin-top: 8px; }
 
         .info-btn { cursor: pointer; border: 1px solid var(--primary); padding: 4px 10px; font-size: 0.7rem; color: var(--primary); font-weight: bold; letter-spacing: 1px; border-radius: 4px; background: transparent; }
         .info-btn:hover { background: rgba(59, 130, 246, 0.1); }
+
+        /* Custom tooltip (replaces the browser-native title tooltip) */
+        [data-tip] { position: relative; }
+        [data-tip]::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); background: #020617; color: var(--text); border: 1px solid var(--border); padding: 4px 8px; border-radius: 4px; font-size: 0.7rem; font-weight: normal; text-transform: none; letter-spacing: 0; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity 0.15s; z-index: 5; }
+        [data-tip]:focus-visible::after { opacity: 1; }
+        @media (hover: hover) { [data-tip]:hover::after { opacity: 1; } }
+
+        /* Custom toast (replaces browser-native alert) */
+        .toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); background: var(--card); color: var(--text); border: 1px solid var(--primary); padding: 10px 16px; border-radius: 4px; font-size: 0.9rem; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.6); opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s; z-index: 20; max-width: calc(100% - 2rem); }
+        .toast.show { opacity: 1; transform: translate(-50%, 0); }
+        .toast.error { border-color: var(--error); }
 
         dialog { background: var(--card); color: var(--text); border: 1px solid var(--primary); padding: 2rem; max-width: 500px; border-radius: 4px; line-height: 1.6; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.8); }
         dialog::backdrop { background: rgba(0, 0, 0, 0.85); }
@@ -59,28 +83,36 @@
         .valid { color: var(--success); font-weight: bold; }
         .invalid { color: var(--error); font-weight: bold; }
         hr { border: 0; border-top: 1px solid var(--border); margin: 15px 0; }
+
+        @media (max-width: 600px) {
+            body { margin: 1rem auto; }
+            section { padding: 1rem; }
+            dialog { padding: 1.25rem; }
+            .grid-2, .grid-3 { grid-template-columns: 1fr; gap: 0; }
+            .result .grid-2 { grid-template-columns: 1fr 1fr; gap: 5px 15px; }
+        }
     </style>
 </head>
 <body>
 
     <h2>
         AEGIS CRYPTO-FORGE
-        <button class="info-btn" onclick="document.getElementById('helpDialog').showModal()">HOW IT WORKS</button>
+        <button type="button" class="info-btn" id="helpBtn">HOW IT WORKS</button>
     </h2>
 
-    <section>
+    <section id="genSection">
         <div class="input-group">
-            <div class="label">Private Seed (Master Key)</div>
-            <input type="password" id="genKey" placeholder="Enter highly secure master key...">
+            <label class="label" for="genKey">Private Seed (Master Key)</label>
+            <input type="password" id="genKey" placeholder="Enter highly secure master key..." autocomplete="off">
         </div>
 
         <div class="grid-2">
             <div class="input-group">
-                <div class="label">Key Index (6 Chars)</div>
-                <div style="display: flex; gap: 5px;">
-                    <input type="text" id="genKeyIdx" maxlength="6" value="A2B3C4">
-                    <button class="secondary" onclick="randomizeIndex()" title="Randomize Index">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
+                <label class="label" for="genKeyIdx">Key Index (6 Chars)</label>
+                <div class="index-row">
+                    <input type="text" id="genKeyIdx" maxlength="6" value="A2B3C4" autocomplete="off" spellcheck="false" autocapitalize="characters">
+                    <button type="button" class="secondary" id="randIdxBtn" data-tip="Randomize Index" aria-label="Randomize Index">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true">
                             <path d="M13 1a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2h10zM3 0a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3V3a3 3 0 0 0-3-3H3z"/>
                             <path d="M5.5 4a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zm8 0a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zm0 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zm-8 0a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zm4-4a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0z"/>
                         </svg>
@@ -88,243 +120,546 @@
                 </div>
             </div>
             <div class="input-group">
-                <div class="label">Internal ID (0 - 32767)</div>
-                <input type="text" id="genId" maxlength="5" value="101" placeholder="Max: 32767">
+                <label class="label" for="genId">Internal ID (0 - 32767)</label>
+                <input type="text" id="genId" maxlength="5" value="101" placeholder="Max: 32767" inputmode="numeric" autocomplete="off">
             </div>
         </div>
 
         <div class="grid-3">
             <div class="input-group">
-                <div class="label">Version (Max 3 Chars)</div>
-                <input type="text" id="genVer" maxlength="3" value="1.0" placeholder="v-1">
+                <label class="label" for="genVer">Version (Max 3 Chars)</label>
+                <input type="text" id="genVer" maxlength="3" value="1.0" placeholder="v-1" autocomplete="off" spellcheck="false" autocapitalize="off">
             </div>
             <div class="input-group">
-                <div class="label">Proj. Type (0 - 255)</div>
-                <input type="text" id="genType" maxlength="3" value="10" placeholder="-">
+                <label class="label" for="genType">Proj. Type (0 - 255)</label>
+                <input type="text" id="genType" maxlength="3" value="10" placeholder="-" autocomplete="off">
             </div>
             <div class="input-group">
-                <div class="label">Location (0 - 255)</div>
-                <input type="text" id="genLoc" maxlength="3" value="1" placeholder="-">
+                <label class="label" for="genLoc">Location (0 - 255)</label>
+                <input type="text" id="genLoc" maxlength="3" value="1" placeholder="-" autocomplete="off">
             </div>
         </div>
 
-        <button onclick="generate()" style="width: 100%;">Forge Aegis Token</button>
-        <div id="genOutput" class="result">Awaiting generation...</div>
+        <button type="button" class="full" id="genBtn">Forge Aegis Token</button>
+        <div class="result token-box">
+            <div id="genOutput" aria-live="polite">Awaiting generation...</div>
+            <button type="button" class="secondary copy-btn" id="copyBtn" hidden>Copy</button>
+        </div>
     </section>
 
-    <section>
+    <section id="verSection">
         <h2 style="font-size: 1.2rem;">TOKEN VERIFICATION</h2>
         <div class="grid-2">
             <div class="input-group">
-                <div class="label">Hex Token String (44 Chars)</div>
-                <input type="text" id="verInput" placeholder="Paste 44-character token..." oninput="autoDetectIndex()">
+                <label class="label" for="verInput">Hex Token String (44 Chars)</label>
+                <input type="text" id="verInput" placeholder="Paste 44-character token..." autocomplete="off" spellcheck="false" autocapitalize="characters">
             </div>
             <div class="input-group">
-                <div class="label">Verification Seed</div>
-                <input type="password" id="verKey" placeholder="Enter master key">
+                <label class="label" for="verKey">Verification Seed</label>
+                <input type="password" id="verKey" placeholder="Enter master key" autocomplete="off">
             </div>
         </div>
-        <div class="label">Detected Target Index: <span id="detIdxText">NONE</span></div>
-        <button onclick="verify()" style="width: 100%; margin-top: 15px;">Decrypt & Verify Payload</button>
-        <div id="verOutput" class="result">Awaiting verification...</div>
+        <div class="label">Detected Target Index: <span id="detIdxText" aria-live="polite">NONE</span></div>
+        <button type="button" class="full" id="verBtn" style="margin-top: 15px;">Decrypt & Verify Payload</button>
+        <div id="verOutput" class="result" aria-live="polite">Awaiting verification...</div>
     </section>
 
-    <dialog id="helpDialog">
-        <h3>System Architecture v2</h3>
-        <p><strong>Master Seed:</strong> The private password used to sign and scramble the payload.</p>
-        <p><strong>Key Index:</strong> A 6-character identifier (randomizer excludes 0, 1, I, L, O). Obfuscated in the final hex to prevent casual reading.</p>
-        <p><strong>Version:</strong> Up to 3 chars (a-z, 0-9, dot, dash). Stored literally as bytes; use "-" if omitted.</p>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <dialog id="helpDialog" aria-labelledby="helpTitle">
+        <h3 id="helpTitle">System Architecture v3</h3>
+        <p><strong>Master Seed:</strong> The private password. Before use it is stretched with PBKDF2-SHA256 (600,000 rounds), so guessing it from a captured token is slow. A long, random seed is still the real protection.</p>
+        <p><strong>Key Index:</strong> A 6-character identifier (randomizer excludes 0, 1, I, L, O). Readable without the seed, so you know which master key a token belongs to, but masked differently in every token. It is part of the seal: changing it breaks verification.</p>
+        <p><strong>Version:</strong> Up to 3 chars (a-z, 0-9, dot, dash). Shown as "-" if omitted.</p>
         <p><strong>Type & Location:</strong> 0-255 mapping integers. Dash "-" or blank defaults to 0 when packed.</p>
         <p><strong>Internal ID:</strong> A private database integer (0-32,767).</p>
         <p><strong>Security Engine:</strong>
-            <br>- <strong>CRC8 Checksum:</strong> Sits at the front to instantly reject typos.
-            <br>- <strong>HMAC-24:</strong> A cryptographic seal guaranteeing origin.
-            <br>- <strong>XOR Masking:</strong> Full randomization of the hex output.
+            <br>- <strong>CRC-8 Checksum:</strong> Covers the whole token and rejects typos without needing the seed.
+            <br>- <strong>HMAC-SHA256 Seal (55 bits):</strong> Proves the token was made with this seed and index and has not been altered.
+            <br>- <strong>Encryption:</strong> All data fields are encrypted with a key derived from the seed, so the token looks random and its contents are unreadable without the seed.
         </p>
-        <p><em>Final Token Length: 44 Hexadecimal Characters.</em></p>
-        <button onclick="this.closest('dialog').close()" style="width: 100%; margin-top: 15px;">Close Diagnostics</button>
+        <p><em>Final Token Length: 44 Hexadecimal Characters (22 bytes). Older v2 tokens can still be verified.</em></p>
+        <button type="button" class="full" id="helpClose" style="margin-top: 15px;">Close Diagnostics</button>
     </dialog>
 
 <script>
-    const ENCODER = new TextEncoder();
-    const DECODER = new TextDecoder();
-    const PUBLIC_MASK = 0xAA;
+'use strict';
 
-    // Input filters
-    document.getElementById('genId').addEventListener('input', function() { this.value = this.value.replace(/[^0-9]/g, ''); });
-    document.getElementById('genType').addEventListener('input', function() { this.value = this.value.replace(/[^0-9-]/g, ''); });
-    document.getElementById('genLoc').addEventListener('input', function() { this.value = this.value.replace(/[^0-9-]/g, ''); });
-    document.getElementById('genKeyIdx').addEventListener('input', function() { this.value = this.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase(); });
-    document.getElementById('genVer').addEventListener('input', function() { this.value = this.value.replace(/[^a-z0-9.-]/g, '').toLowerCase(); });
+/* =====================================================================
+ * TOKEN FORMAT v3: 44 hex chars = 22 bytes = 176 bits
+ *
+ *  bits  field
+ *     2  header            00 = v3 (legacy v2 tokens always start with bit 1)
+ *    32  key index         6 chars of A-Z0-9 packed base-36, XOR a public mask
+ *                          derived from the seal (readable without the seed)
+ *    79  payload, encrypted:
+ *          16  version     3 chars from [a-z0-9.-] packed base-39 (0 = empty slot)
+ *           8  type
+ *           8  location
+ *          15  internal id (0-32767)
+ *          32  timestamp   unix seconds (valid until 2106)
+ *    55  seal              HMAC-SHA256(macKey, 0x03 | index | payload), truncated
+ *     8  CRC-8             over the 21 bytes before it (poly 0x07)
+ *
+ * Keys: PBKDF2-SHA256(seed, "aegis-crypto-forge/v3/" + index, 600k rounds),
+ * split with HKDF into a MAC key and an encryption key.
+ * Encryption: payload XOR HMAC-SHA256(encKey, seal). The seal doubles as the
+ * per-token randomizer (synthetic IV), so no separate salt is needed.
+ * ===================================================================== */
 
-    function randomizeIndex() {
-        // Excludes 0, 1, I, L, O to avoid visual ambiguity
-        const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-        let result = '';
-        for (let i = 0; i < 6; i++) result += chars.charAt(Math.floor(Math.random() * chars.length));
-        document.getElementById('genKeyIdx').value = result;
+const ENCODER = new TextEncoder();
+const DECODER = new TextDecoder();
+const $ = id => document.getElementById(id);
+
+const V3 = {
+    HEADER_BITS: 2, INDEX_BITS: 32, PAYLOAD_BITS: 79, TAG_BITS: 55, // + 8 CRC bits = 176
+    BODY_BYTES: 21, TOKEN_BYTES: 22, TOKEN_HEX: 44,
+    KDF_ITERATIONS: 600000,
+    KDF_SALT_PREFIX: 'aegis-crypto-forge/v3/'
+};
+const MAX_ID = 32767;
+const INDEX_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';           // what the index field accepts
+const RANDOM_INDEX_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';           // excludes 0, 1, I, L, O
+const VERSION_ALPHABET = '\u0000' + '0123456789abcdefghijklmnopqrstuvwxyz.-'; // slot 0 = empty
+const INDEX_LIMIT = 36n ** 6n;
+const VERSION_LIMIT = 39 ** 3;
+
+/* ---------------- Byte / bit helpers ---------------- */
+
+const bytesToHex = b => Array.from(b, x => x.toString(16).padStart(2, '0')).join('').toUpperCase();
+const hexToBytes = h => new Uint8Array(h.match(/.{2}/g).map(byte => parseInt(byte, 16)));
+const bytesToBig = b => Array.from(b).reduce((acc, x) => (acc << 8n) | BigInt(x), 0n);
+function bigToBytes(value, length) {
+    const out = new Uint8Array(length);
+    for (let i = length - 1; i >= 0; i--) { out[i] = Number(value & 0xFFn); value >>= 8n; }
+    return out;
+}
+function concatBytes(...parts) {
+    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let offset = 0;
+    for (const p of parts) { out.set(p, offset); offset += p.length; }
+    return out;
+}
+
+class BitWriter {
+    constructor() { this.value = 0n; this.bits = 0; }
+    write(v, bits) {
+        v = BigInt(v);
+        if (v < 0n || v >= (1n << BigInt(bits))) throw new RangeError(`Value does not fit in ${bits} bits`);
+        this.value = (this.value << BigInt(bits)) | v;
+        this.bits += bits;
+        return this;
     }
+}
+class BitReader {
+    constructor(value, bits) { this.value = value; this.bits = bits; }
+    read(bits) {
+        this.bits -= bits;
+        return (this.value >> BigInt(this.bits)) & ((1n << BigInt(bits)) - 1n);
+    }
+}
 
-    const bufToHex = b => Array.from(new Uint8Array(b)).map(x => x.toString(16).padStart(2, '0')).join('').toUpperCase();
-    const hexToBuf = h => new Uint8Array(h.match(/.{1,2}/g).map(byte => parseInt(byte, 16)));
-
-    function calcCRC8(array) {
-        let crc = 0;
-        for (let i = 0; i < array.length; i++) {
-            crc ^= array[i];
-            for (let j = 0; j < 8; j++) {
-                crc = (crc & 0x80) ? (crc << 1) ^ 0x07 : (crc << 1);
-            }
+function calcCRC8(array) {
+    let crc = 0;
+    for (let i = 0; i < array.length; i++) {
+        crc ^= array[i];
+        for (let j = 0; j < 8; j++) {
+            crc = (crc & 0x80) ? (crc << 1) ^ 0x07 : (crc << 1);
         }
-        return crc & 0xFF;
+    }
+    return crc & 0xFF;
+}
+
+/* ---------------- Field packing ---------------- */
+
+function packIndex(str) {
+    let v = 0n;
+    for (const c of str) v = v * 36n + BigInt(INDEX_ALPHABET.indexOf(c));
+    return v;
+}
+function unpackIndex(v) {
+    if (v >= INDEX_LIMIT) return null;
+    let s = '';
+    for (let i = 0; i < 6; i++) { s = INDEX_ALPHABET[Number(v % 36n)] + s; v /= 36n; }
+    return s;
+}
+function packVersion(str) {
+    let v = 0;
+    for (let i = 0; i < 3; i++) v = v * 39 + (i < str.length ? VERSION_ALPHABET.indexOf(str[i]) : 0);
+    return v;
+}
+function unpackVersion(v) {
+    if (v >= VERSION_LIMIT) return '?';
+    const slots = [];
+    for (let i = 0; i < 3; i++) { slots.unshift(v % 39); v = Math.floor(v / 39); }
+    return slots.filter(k => k > 0).map(k => VERSION_ALPHABET[k]).join('');
+}
+
+/* ---------------- v3 crypto ---------------- */
+
+async function deriveV3Keys(seed, index) {
+    const password = await crypto.subtle.importKey('raw', ENCODER.encode(seed.normalize('NFC')), 'PBKDF2', false, ['deriveBits']);
+    const master = await crypto.subtle.deriveBits(
+        { name: 'PBKDF2', hash: 'SHA-256', salt: ENCODER.encode(V3.KDF_SALT_PREFIX + index), iterations: V3.KDF_ITERATIONS },
+        password, 256);
+    const hkdf = await crypto.subtle.importKey('raw', master, 'HKDF', false, ['deriveKey']);
+    const subKey = info => crypto.subtle.deriveKey(
+        { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: ENCODER.encode(info) },
+        hkdf, { name: 'HMAC', hash: 'SHA-256', length: 256 }, false, ['sign']);
+    return { mac: await subKey('aegis/v3/mac'), enc: await subKey('aegis/v3/enc') };
+}
+
+async function computeTag(macKey, indexVal, payloadVal) {
+    const msg = concatBytes([0x03], bigToBytes(indexVal, 4), bigToBytes(payloadVal, 10));
+    const sig = new Uint8Array(await crypto.subtle.sign('HMAC', macKey, msg));
+    return bytesToBig(sig.slice(0, 7)) >> 1n;                  // top 55 bits
+}
+
+async function payloadKeystream(encKey, tagVal) {
+    const ks = new Uint8Array(await crypto.subtle.sign('HMAC', encKey, bigToBytes(tagVal, 7)));
+    return bytesToBig(ks.slice(0, 10)) >> 1n;                  // top 79 bits
+}
+
+// Public (seedless) mask so the index differs per token but stays readable.
+async function indexMask(tagVal) {
+    const h = new Uint8Array(await crypto.subtle.digest('SHA-256', concatBytes(ENCODER.encode('aegis/v3/index'), bigToBytes(tagVal, 7))));
+    return bytesToBig(h.slice(0, 4));
+}
+
+async function buildV3Token({ seed, index, version, type, loc, id, timestamp }) {
+    const indexVal = packIndex(index);
+    const payload = new BitWriter()
+        .write(packVersion(version), 16).write(type, 8).write(loc, 8).write(id, 15).write(timestamp, 32).value;
+    const keys = await deriveV3Keys(seed, index);
+    const tag = await computeTag(keys.mac, indexVal, payload);
+    const ciphertext = payload ^ await payloadKeystream(keys.enc, tag);
+    const maskedIndex = indexVal ^ await indexMask(tag);
+    const body = new BitWriter()
+        .write(0, V3.HEADER_BITS).write(maskedIndex, V3.INDEX_BITS).write(ciphertext, V3.PAYLOAD_BITS).write(tag, V3.TAG_BITS).value;
+    const bytes = new Uint8Array(V3.TOKEN_BYTES);
+    bytes.set(bigToBytes(body, V3.BODY_BYTES));
+    bytes[V3.BODY_BYTES] = calcCRC8(bytes.subarray(0, V3.BODY_BYTES));
+    return bytesToHex(bytes);
+}
+
+// Seedless part of v3 decoding: CRC check and index recovery.
+async function parseV3(bytes) {
+    if (calcCRC8(bytes.subarray(0, V3.BODY_BYTES)) !== bytes[V3.BODY_BYTES]) return { crcOk: false };
+    const r = new BitReader(bytesToBig(bytes.subarray(0, V3.BODY_BYTES)), V3.BODY_BYTES * 8);
+    r.read(V3.HEADER_BITS);
+    const maskedIndex = r.read(V3.INDEX_BITS);
+    const ciphertext = r.read(V3.PAYLOAD_BITS);
+    const tag = r.read(V3.TAG_BITS);
+    const indexVal = maskedIndex ^ await indexMask(tag);
+    return { crcOk: true, indexVal, index: unpackIndex(indexVal), ciphertext, tag };
+}
+
+async function verifyV3(parsed, seed) {
+    const keys = await deriveV3Keys(seed, parsed.index);
+    const payload = parsed.ciphertext ^ await payloadKeystream(keys.enc, parsed.tag);
+    if (await computeTag(keys.mac, parsed.indexVal, payload) !== parsed.tag) return null;
+    const r = new BitReader(payload, V3.PAYLOAD_BITS);
+    return {
+        version: unpackVersion(Number(r.read(16))),
+        type: Number(r.read(8)),
+        loc: Number(r.read(8)),
+        id: Number(r.read(15)),
+        timestamp: Number(r.read(32))
+    };
+}
+
+/* ---------------- Legacy v2 (verification only) ----------------
+ * Layout: 6 bytes index (ASCII XOR 0xAA) | CRC-8 | 15 bytes core XOR SHA-256(seed + salt)
+ * core = version[3] type loc salt id[2] timestamp[4] hmac24[3]
+ */
+
+function legacyIndex(bytes) {
+    return DECODER.decode(bytes.slice(0, 6).map(b => b ^ 0xAA)).replace(/_+$/, '').toUpperCase();
+}
+const legacyCrcOk = bytes => calcCRC8(bytes.subarray(7)) === bytes[6];
+
+async function verifyLegacy(bytes, seed) {
+    const core = bytes.slice(7);
+    const hmacKey = await crypto.subtle.importKey('raw', ENCODER.encode(seed), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    for (let s = 0; s < 256; s++) {
+        const mask = new Uint8Array(await crypto.subtle.digest('SHA-256', ENCODER.encode(seed + s.toString())));
+        const u = core.map((b, i) => b ^ mask[i]);
+        if (u[5] !== s) continue;
+        const sig = new Uint8Array(await crypto.subtle.sign('HMAC', hmacKey, u.slice(0, 12)));
+        if (sig[0] === u[12] && sig[1] === u[13] && sig[2] === u[14]) {
+            const view = new DataView(u.buffer);
+            return {
+                version: DECODER.decode(u.slice(0, 3).filter(b => b !== 0)),
+                type: u[3], loc: u[4], id: view.getUint16(6), timestamp: view.getUint32(8)
+            };
+        }
+    }
+    return null;
+}
+
+/* ---------------- Token input handling ---------------- */
+
+const cleanToken = raw => raw.replace(/[\s-]/g, '').toUpperCase();
+
+// 'v3' | 'legacy' | 'unknown', from the first hex digit (the top two header bits).
+function tokenFormat(hex) {
+    const first = parseInt(hex[0], 16);
+    if (first >= 8) return 'legacy';
+    return first >= 4 ? 'unknown' : 'v3';
+}
+
+/* ---------------- UI helpers ---------------- */
+
+let toastTimer;
+function toast(message, kind = 'info') {
+    const t = $('toast');
+    t.textContent = message;
+    t.classList.toggle('error', kind === 'error');
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 2500);
+}
+
+function showMessage(box, text, cls = 'invalid') {
+    const span = document.createElement('span');
+    span.className = cls;
+    span.textContent = text;
+    box.replaceChildren(span);
+}
+
+function markField(el, hasError) {
+    el.classList.toggle('field-error', hasError);
+    if (hasError) el.setAttribute('aria-invalid', 'true'); else el.removeAttribute('aria-invalid');
+}
+
+async function withBusy(btn, label, fn) {
+    if (btn.disabled) return;
+    const original = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = label;
+    try { return await fn(); }
+    finally { btn.disabled = false; btn.textContent = original; }
+}
+
+const dateFmt = new Intl.DateTimeFormat('nl-NL', { day: '2-digit', month: '2-digit', year: 'numeric' });
+const timeFmt = new Intl.DateTimeFormat('nl-NL', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+const formatDutch = d => `${dateFmt.format(d)} ${timeFmt.format(d)}`;
+
+function el(tag, text, className) {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+}
+
+function renderVerified(box, f, legacy) {
+    const row = (label, value) => { const d = el('div'); d.append(el('b', label + ':'), ' ' + value); return d; };
+    const grid = el('div', undefined, 'grid-2');
+    grid.append(row('Ver', f.version || '-'), row('Type', f.type), row('Loc', f.loc), row('ID', f.id));
+    const parts = [el('div', '✔ AEGIS SEAL VERIFIED', 'verified-head'), grid, el('hr'), row('Forged', formatDutch(new Date(f.timestamp * 1000)))];
+    if (legacy) parts.push(el('div', 'Legacy v2 token: weaker protection. Reissue it in the current format when possible.', 'legacy-note'));
+    box.replaceChildren(...parts);
+}
+
+/* ---------------- Input filters ---------------- */
+
+function filterInput(id, fn) {
+    const input = $(id);
+    input.addEventListener('input', () => {
+        const v = fn(input.value);
+        if (v !== input.value) input.value = v;
+        markField(input, false);
+    });
+}
+// Digits only; a lone "-" (meaning blank / 0) is allowed, but never a minus sign in front of a number.
+const byteFilter = v => {
+    v = v.replace(/[^0-9-]/g, '');
+    return /\d/.test(v) ? v.replace(/-/g, '') : (v ? '-' : '');
+};
+filterInput('genId', v => v.replace(/\D/g, ''));
+filterInput('genType', byteFilter);
+filterInput('genLoc', byteFilter);
+filterInput('genKeyIdx', v => v.toUpperCase().replace(/[^A-Z0-9]/g, ''));
+filterInput('genVer', v => v.toLowerCase().replace(/[^a-z0-9.-]/g, ''));
+$('genKey').addEventListener('input', () => markField($('genKey'), false));
+
+// '' or '-' -> 0; 0-255 -> number; anything else -> null
+function parseByteField(v) {
+    if (v === '' || v === '-') return 0;
+    if (!/^\d+$/.test(v)) return null;
+    const n = parseInt(v, 10);
+    return n <= 255 ? n : null;
+}
+
+function randomFrom(alphabet, length) {
+    const limit = 256 - (256 % alphabet.length);   // rejection sampling: no modulo bias
+    const buf = new Uint8Array(length * 2);
+    let out = '';
+    while (out.length < length) {
+        crypto.getRandomValues(buf);
+        for (const b of buf) if (b < limit && out.length < length) out += alphabet[b % alphabet.length];
+    }
+    return out;
+}
+
+function randomizeIndex() {
+    const input = $('genKeyIdx');
+    input.value = randomFrom(RANDOM_INDEX_ALPHABET, 6);
+    markField(input, false);
+}
+
+/* ---------------- Generate ---------------- */
+
+let currentToken = '';
+
+function showToken(hex) {
+    currentToken = hex;
+    const groups = hex.match(/.{1,4}/g).map(g => el('span', g, 'token-group'));
+    $('genOutput').replaceChildren(...groups);
+    $('genOutput').setAttribute('aria-label', 'Token ' + hex);
+    $('copyBtn').hidden = false;
+}
+
+function showGenError(text) {
+    currentToken = '';
+    $('genOutput').removeAttribute('aria-label');
+    showMessage($('genOutput'), text);
+    $('copyBtn').hidden = true;
+}
+
+async function generate() {
+    const fields = ['genKey', 'genKeyIdx', 'genId', 'genVer', 'genType', 'genLoc'];
+    fields.forEach(id => markField($(id), false));
+
+    const seed = $('genKey').value;
+    const index = $('genKeyIdx').value;
+    const version = $('genVer').value;
+    const idVal = $('genId').value;
+    const type = parseByteField($('genType').value);
+    const loc = parseByteField($('genLoc').value);
+
+    const problems = [];
+    if (!seed) problems.push(['genKey', 'Enter a master key.']);
+    if (!/^[A-Z0-9]{6}$/.test(index)) problems.push(['genKeyIdx', 'Key index must be exactly 6 characters.']);
+    if (idVal === '') problems.push(['genId', 'Enter an internal ID.']);
+    else if (!/^\d+$/.test(idVal) || parseInt(idVal, 10) > MAX_ID) problems.push(['genId', `Internal ID must be 0 - ${MAX_ID}.`]);
+    if (!/^[a-z0-9.-]{0,3}$/.test(version)) problems.push(['genVer', 'Version: up to 3 chars (a-z, 0-9, dot, dash).']);
+    if (type === null) problems.push(['genType', 'Type must be 0 - 255.']);
+    if (loc === null) problems.push(['genLoc', 'Location must be 0 - 255.']);
+
+    if (problems.length) {
+        problems.forEach(([id]) => markField($(id), true));
+        showGenError(problems.map(p => p[1]).join(' '));
+        $(problems[0][0]).focus();
+        return;
     }
 
-    function obfuscateIndex(str) {
-        const bytes = ENCODER.encode(str.padEnd(6, '_'));
-        for (let i = 0; i < bytes.length; i++) bytes[i] ^= PUBLIC_MASK;
-        return bufToHex(bytes);
-    }
-
-    function deobfuscateIndex(hexStr) {
+    await withBusy($('genBtn'), 'Forging…', async () => {
         try {
-            const bytes = hexToBuf(hexStr);
-            for (let i = 0; i < bytes.length; i++) bytes[i] ^= PUBLIC_MASK;
-            return DECODER.decode(bytes).replace(/_+$/, '');
-        } catch (e) { return "ERROR"; }
-    }
-
-    async function getXorMask(seed, salt) {
-        const hashBuffer = await crypto.subtle.digest("SHA-256", ENCODER.encode(seed + salt));
-        return new Uint8Array(hashBuffer);
-    }
-
-    async function generate() {
-        const seed = document.getElementById('genKey').value;
-        const indexStr = document.getElementById('genKeyIdx').value;
-        const verStr = document.getElementById('genVer').value;
-        const idVal = document.getElementById('genId').value;
-        const typeVal = document.getElementById('genType').value;
-        const locVal = document.getElementById('genLoc').value;
-
-        if (!seed || idVal === "" || indexStr.length < 6) return alert("Fill all required fields.");
-
-        const id = parseInt(idVal, 10);
-        const type = parseInt(typeVal, 10) || 0;
-        const loc = parseInt(locVal, 10) || 0;
-
-        if (id < 0 || id > 32767) return alert("Internal ID must be 0 - 32767.");
-        if (type > 255 || loc > 255) return alert("Type and Location max value is 255.");
-
-        const timestamp = Math.floor(Date.now() / 1000);
-        const saltNum = Math.floor(Math.random() * 256);
-
-        const coreBuffer = new ArrayBuffer(15);
-        const view = new DataView(coreBuffer);
-
-        const verBytes = ENCODER.encode(verStr);
-        for (let i = 0; i < 3; i++) view.setUint8(i, verBytes[i] || 0);
-
-        view.setUint8(3, type);
-        view.setUint8(4, loc);
-        view.setUint8(5, saltNum);
-        view.setUint16(6, id);
-        view.setUint32(8, timestamp);
-
-        const cryptoKey = await crypto.subtle.importKey("raw", ENCODER.encode(seed), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-        const fullSig = await crypto.subtle.sign("HMAC", cryptoKey, coreBuffer.slice(0, 12));
-        new Uint8Array(coreBuffer).set(new Uint8Array(fullSig).slice(0, 3), 12);
-
-        const mask = await getXorMask(seed, saltNum.toString());
-        const scrambledCore = new Uint8Array(coreBuffer).map((byte, i) => byte ^ mask[i]);
-
-        const crc = calcCRC8(scrambledCore);
-        const finalBuffer = new Uint8Array(16);
-        finalBuffer[0] = crc;
-        finalBuffer.set(scrambledCore, 1);
-
-        document.getElementById('genOutput').innerText = obfuscateIndex(indexStr) + bufToHex(finalBuffer);
-    }
-
-    function autoDetectIndex() {
-        const input = document.getElementById('verInput').value.trim();
-        const detIdx = document.getElementById('detIdxText');
-        if (input.length >= 12) {
-            detIdx.innerText = deobfuscateIndex(input.substring(0, 12)).toUpperCase();
-        } else {
-            detIdx.innerText = "NONE";
-        }
-    }
-
-    async function verify() {
-        const seed = document.getElementById('verKey').value;
-        const input = document.getElementById('verInput').value.trim();
-        const output = document.getElementById('verOutput');
-
-        if (input.length !== 44) {
-            output.innerHTML = "<span class='invalid'>ERROR: Invalid token length (Expected 44 chars).</span>";
-            return;
-        }
-
-        try {
-            const dataPartHex = input.substring(12);
-            const payloadBuffer = hexToBuf(dataPartHex);
-            const receivedCrc = payloadBuffer[0];
-            const scrambledCore = payloadBuffer.slice(1);
-
-            if (calcCRC8(scrambledCore) !== receivedCrc) {
-                output.innerHTML = "<span class='invalid'>❌ CRC CHECK FAILED (Typo or Corruption Detected)</span>";
-                return;
-            }
-
-            if (!seed) {
-                output.innerHTML = "<span class='invalid'>Enter seed to verify signature.</span>";
-                return;
-            }
-
-            let found = false;
-            for (let s = 0; s < 256; s++) {
-                const mask = await getXorMask(seed, s.toString());
-                const unscrambled = scrambledCore.map((byte, i) => byte ^ mask[i]);
-
-                if (unscrambled[5] === s) {
-                    const view = new DataView(unscrambled.buffer);
-                    const verStr = DECODER.decode(unscrambled.slice(0, 3).filter(b => b !== 0));
-                    const type = view.getUint8(3);
-                    const loc = view.getUint8(4);
-                    const id = view.getUint16(6);
-                    const timestamp = view.getUint32(8);
-                    const sig = unscrambled.slice(12, 15);
-
-                    const cryptoKey = await crypto.subtle.importKey("raw", ENCODER.encode(seed), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-                    const checkSig = await crypto.subtle.sign("HMAC", cryptoKey, unscrambled.buffer.slice(0, 12));
-                    const checkArr = new Uint8Array(checkSig).slice(0, 3);
-
-                    if (checkArr.every((v, i) => v === sig[i])) {
-                        const d = new Date(timestamp * 1000);
-                        const dateStr = d.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' });
-                        const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-
-                        output.innerHTML = `
-                            <div style="color:var(--success); font-weight:bold; margin-bottom:5px;">✔ AEGIS SEAL VERIFIED</div>
-                            <div class="grid-2">
-                                <div><b>Ver:</b> ${verStr}</div>
-                                <div><b>Type:</b> ${type}</div>
-                                <div><b>Loc:</b> ${loc}</div>
-                                <div><b>ID:</b> ${id}</div>
-                            </div>
-                            <hr>
-                            <div><b>Forged:</b> ${dateStr} ${timeStr}</div>
-                        `;
-                        found = true;
-                        break;
-                    }
-                }
-            }
-            if (!found) output.innerHTML = "<span class='invalid'>❌ FAILED: Incorrect Seed or Data.</span>";
+            const token = await buildV3Token({
+                seed, index, version, type, loc,
+                id: parseInt(idVal, 10),
+                timestamp: Math.floor(Date.now() / 1000)
+            });
+            showToken(token);
         } catch (e) {
-            output.innerHTML = "<span class='invalid'>DECRYPT ERROR</span>";
+            console.error(e);
+            showGenError('GENERATION ERROR');
         }
+    });
+}
+
+async function copyToken() {
+    if (!currentToken) return;
+    try {
+        await navigator.clipboard.writeText(currentToken);
+        toast('Token copied to clipboard');
+    } catch {
+        const ta = document.createElement('textarea');
+        ta.value = currentToken;
+        ta.setAttribute('readonly', '');
+        ta.style.cssText = 'position:fixed;opacity:0;';
+        document.body.append(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        if (ok) toast('Token copied to clipboard');
+        else toast('Copy failed. Select the token and copy it manually.', 'error');
     }
+}
+
+/* ---------------- Verify ---------------- */
+
+let detectSeq = 0;
+async function autoDetectIndex() {
+    const seq = ++detectSeq;
+    const text = await detectIndexText(cleanToken($('verInput').value));
+    if (seq === detectSeq) $('detIdxText').textContent = text;
+}
+
+async function detectIndexText(hex) {
+    if (!hex || !/^[0-9A-F]+$/.test(hex)) return 'NONE';
+    const format = tokenFormat(hex);
+    if (format === 'legacy') return hex.length >= 12 ? legacyIndex(hexToBytes(hex.slice(0, 12))) : 'NONE';
+    if (format !== 'v3' || hex.length !== V3.TOKEN_HEX) return 'NONE';
+    const parsed = await parseV3(hexToBytes(hex));
+    return parsed.crcOk && parsed.index ? parsed.index : 'NONE';
+}
+
+async function verify() {
+    const out = $('verOutput');
+    const seed = $('verKey').value;
+    const hex = cleanToken($('verInput').value);
+
+    if (!/^[0-9A-F]*$/.test(hex)) return showMessage(out, 'ERROR: Token contains non-hex characters (only 0-9 and A-F allowed).');
+    if (hex.length !== V3.TOKEN_HEX) return showMessage(out, `ERROR: Invalid token length (Expected 44 chars, got ${hex.length}).`);
+
+    const bytes = hexToBytes(hex);
+    const format = tokenFormat(hex);
+    if (format === 'unknown') return showMessage(out, '❌ UNSUPPORTED TOKEN FORMAT');
+
+    let parsed = null;
+    if (format === 'legacy') {
+        if (!legacyCrcOk(bytes)) return showMessage(out, '❌ CRC CHECK FAILED (Typo or Corruption Detected)');
+    } else {
+        parsed = await parseV3(bytes);
+        if (!parsed.crcOk) return showMessage(out, '❌ CRC CHECK FAILED (Typo or Corruption Detected)');
+        if (!parsed.index) return showMessage(out, '❌ FAILED: Invalid key index in token.');
+    }
+
+    if (!seed) return showMessage(out, 'Enter seed to verify signature.');
+
+    await withBusy($('verBtn'), 'Verifying…', async () => {
+        try {
+            const fields = format === 'legacy' ? await verifyLegacy(bytes, seed) : await verifyV3(parsed, seed);
+            if (fields) renderVerified(out, fields, format === 'legacy');
+            else showMessage(out, '❌ FAILED: Incorrect Seed or Data.');
+        } catch (e) {
+            console.error(e);
+            showMessage(out, 'DECRYPT ERROR');
+        }
+    });
+}
+
+/* ---------------- Wiring ---------------- */
+
+function onEnter(ids, action) {
+    for (const id of ids) {
+        $(id).addEventListener('keydown', e => {
+            if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); action(); }
+        });
+    }
+}
+
+$('helpBtn').addEventListener('click', () => $('helpDialog').showModal());
+$('helpClose').addEventListener('click', () => $('helpDialog').close());
+$('randIdxBtn').addEventListener('click', randomizeIndex);
+$('genBtn').addEventListener('click', generate);
+$('copyBtn').addEventListener('click', copyToken);
+$('verBtn').addEventListener('click', verify);
+$('verInput').addEventListener('input', autoDetectIndex);
+onEnter(['genKey', 'genKeyIdx', 'genId', 'genVer', 'genType', 'genLoc'], generate);
+onEnter(['verInput', 'verKey'], verify);
 </script>
 </body>
 </html>
