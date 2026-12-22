@@ -192,9 +192,10 @@ function tamper(hex, byteIdx, xor){ const b=Buffer.from(hex,'hex'); const n=b.le
   check('Enter in a field input forges', true);
   check('all inputs labelled', await p.$$eval('input, textarea', ins => ins.every(i => document.querySelector(`label[for="${i.id}"]`))));
 
-  await p.screenshot({ path: process.env.SHOT_DIR ? process.env.SHOT_DIR + '/desktop.png' : '/dev/null', fullPage: true });
+  // Set SHOT_DIR=<folder> to also save desktop and phone screenshots.
+  if (process.env.SHOT_DIR) await p.screenshot({ path: process.env.SHOT_DIR + '/desktop.png', fullPage: true });
   await p.setViewportSize({ width: 375, height: 800 });
-  await p.screenshot({ path: process.env.SHOT_DIR ? process.env.SHOT_DIR + '/mobile.png' : '/dev/null', fullPage: true });
+  if (process.env.SHOT_DIR) await p.screenshot({ path: process.env.SHOT_DIR + '/mobile.png', fullPage: true });
   check('mobile: no horizontal overflow', await p.evaluate(() => document.documentElement.scrollWidth <= 375));
   check('no native dialogs', nativeDialogs.length === 0, nativeDialogs.join(','));
   check('no page errors', errors.length === 0, errors.join(';'));
