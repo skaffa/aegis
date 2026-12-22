@@ -111,10 +111,14 @@ const oneLine = s => s.replace(/\n/g, ' | ');
 
   // ---------------- UI ----------------
   const out = () => p.innerText('#verOutput');
+  // Verifying happens in the Decode view; afterwards we go back to Encode, where the rest of the test works.
   async function verify(token, seed) {
+    await p.click('#tabDecode');
     await p.fill('#verInput', token); await p.fill('#verKey', seed); await p.click('#verBtn');
     await p.waitForFunction(() => !document.getElementById('verBtn').disabled); await p.waitForTimeout(30);
-    return out();
+    const text = await out();
+    await p.click('#tabEncode');
+    return text;
   }
   async function forge() {
     await p.click('#genBtn'); await p.waitForFunction(() => !document.getElementById('genBtn').disabled);
@@ -129,6 +133,17 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   const inputOf = name => p.locator(`.field-row:has(.field-name:text-is("${name}")) input, .field-row:has(label:has-text("${name}")) input`).first();
   const meter = () => p.innerText('#meterText');
   const meterUsed = async () => parseInt(await meter(), 10);
+
+  // Encode / Decode tabs
+  const visible = () => p.evaluate(() => ['genSection', 'verSection'].filter(id => !document.getElementById(id).hidden).join());
+  check('starts in Encode view, Decode hidden', await visible() === 'genSection');
+  await p.click('#tabDecode');
+  check('Decode tab shows only the verifier', await visible() === 'verSection' && await p.evaluate(() => location.hash) === '#decode');
+  await p.keyboard.press('ArrowLeft');
+  check('arrow key switches tabs and moves focus', await visible() === 'genSection' && await p.evaluate(() => document.activeElement.id) === 'tabEncode');
+  await p.click('#tabDecode'); await p.reload();
+  check('reload keeps the Decode view', await visible() === 'verSection');
+  await p.click('#tabEncode');
 
   check('default 4 fields use 55 bits', (await meter()).startsWith('55 / 248'), await meter());
 

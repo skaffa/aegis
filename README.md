@@ -8,15 +8,17 @@ A token is a hex string. The same string goes on the NFC chip, in the QR code an
 
 Open `index.html` in a browser (Chrome, Edge or Firefox). Opening it straight from disk works; on a web server it must be served over `https://`, or the browser hides the crypto functions the page needs.
 
-**Forge a token**
+The **Encode** and **Decode** buttons at the top switch between the two views. The page remembers the view in its address (`#encode` / `#decode`), so a reload or bookmark opens the same one.
+
+**Forge a token** (Encode)
 1. Enter the **master seed**. This is the only secret; anyone with it can make valid tokens.
 2. Enter a 6-character **key index**, or press the dice for a random one. It tells you later which seed a token belongs to.
 3. Pick the **card type** (see below).
 4. Add the **data fields** you want with **+ Add Field**. The meter shows how many bits are left.
 5. Press **Forge Aegis Token**, then **Copy**. Copy gives the bare hex string without spaces.
 
-**Verify a token**
-Paste the token (spaces and line breaks are ignored), enter the seed and press **Decrypt & Verify Payload**. The detected key index appears as soon as the whole token is in, before the seed is entered. A typo is caught by the checksum even without the seed.
+**Verify a token** (Decode)
+Paste the token (spaces and line breaks are ignored), enter the seed and press **Decrypt & Verify**. The detected key index appears as soon as the whole token is in, before the seed is entered. A typo is caught by the checksum even without the seed.
 
 ## Card types
 
