@@ -14,12 +14,12 @@ The **Encode** and **Decode** buttons at the top switch between the two views. T
 1. Enter the **master seed**. This is the only secret; anyone with it can make valid tokens.
 2. Enter a 6-character **key index**, or press the dice for a random one. It tells you later which seed a token belongs to.
 3. Pick the **card type** (see below).
-4. Add the **data fields** you want with **+ Add Field**. The meter shows how many bits are left.
+4. Add the **data fields** you want with **Add field**. The bar above the list shows how many bits are used.
 5. Optionally switch on **Stealth** (see [Stealth tokens](#stealth-tokens)).
-6. Press **Forge Aegis Token**, then **Copy**. Copy gives the bare hex string without spaces.
+6. Press **Forge token**. The token appears on the card preview; **Copy** gives the bare hex string without spaces.
 
 **Verify a token** (Decode)
-Paste the token (spaces and line breaks are ignored), enter the seed and press **Decrypt & Verify**. For standard tokens the detected key index appears as soon as the whole token is in, before the seed is entered, and a typo is caught by the checksum even without the seed. Stealth tokens are recognised automatically, but only once the seed is entered.
+Paste the token (spaces and line breaks are ignored), enter the seed and press **Verify**. For standard tokens the detected key index appears as soon as the whole token is in, before the seed is entered, and a typo is caught by the checksum even without the seed. Stealth tokens are recognised automatically, but only once the seed is entered.
 
 ## Card types
 

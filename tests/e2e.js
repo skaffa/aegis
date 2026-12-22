@@ -110,7 +110,12 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   check('date validation', unit.dateErr[0] === 'not a real date' && /range/.test(unit.dateErr[1]) && unit.dateErr[2] === 0);
 
   // ---------------- UI ----------------
-  const out = () => p.innerText('#verOutput');
+  // The result panel as plain lines: status title and text, notes, "Field: value" rows, meta line.
+  const out = () => p.evaluate(() => {
+    const o = document.getElementById('verOutput');
+    return [...o.querySelectorAll('.status strong, .status span, .note, .record div, .meta, .legacy')]
+      .map(n => n.matches('.record div') ? `${n.querySelector('dt').textContent}: ${n.querySelector('dd').textContent}` : n.textContent).join('\n');
+  });
   // Verifying happens in the Decode view; afterwards we go back to Encode, where the rest of the test works.
   async function verify(token, seed) {
     await p.click('#tabDecode');
@@ -148,12 +153,12 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   check('default 4 fields use 55 bits', (await meter()).startsWith('55 / 248'), await meter());
 
   let r = await verify(LEGACY.token, LEGACY.seed);
-  check('legacy 44-char token still verifies', r.includes('VERIFIED') && r.includes('Internal ID: 101') && r.includes('Legacy'), oneLine(r));
+  check('legacy 44-char token still verifies', r.includes('Verified') && r.includes('Internal ID: 101') && r.includes('Legacy'), oneLine(r));
   r = await verify(OLD_V4, 'aegis-test-seed-2026');
-  check('previous v4 format refused', r.includes('UNSUPPORTED TOKEN FORMAT (v4)'), r);
+  check('previous v4 format refused', r.includes('Unsupported token format (v4)'), r);
   if (CARD.token) {
     r = await verify(CARD.token, CARD.seed);
-    check('token on the test card verifies', r.includes('VERIFIED') && r.includes('Name / Label: TEST CARD'), oneLine(r));
+    check('token on the test card verifies', r.includes('Verified') && r.includes('Name / Label: TEST CARD'), oneLine(r));
   }
 
   await p.fill('#genKey', SEED);
@@ -161,7 +166,7 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   check('token: 96 hex, starts with 5', /^5[0-9A-F]{95}$/.test(tok), tok);
   check('token shown 6 groups per line (4 lines)', await p.$$eval('#genOutput .token-group', g => new Set(g.map(x => x.offsetTop)).size) === 4);
   r = await verify(tok, SEED);
-  check('default fields verify', ['Internal ID: 101', 'Version: 1.0', 'Project Type: 10', 'Location: 1', 'Token Size: 96 chars, MIFARE'].every(s => r.includes(s)), oneLine(r));
+  check('default fields verify', ['Internal ID: 101', 'Version: 1.0', 'Project Type: 10', 'Location: 1', '96 characters · MIFARE Classic sector'].every(s => r.includes(s)), oneLine(r));
   check('index detected', (await p.innerText('#detIdxText')) === 'A2B3C4');
 
   // ---------------- stealth mode ----------------
@@ -175,14 +180,14 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   const stIdxBefore = await p.innerText('#detIdxText');
   await p.click('#verBtn'); await p.waitForTimeout(50);
   const stNoSeed = await out(); await p.click('#tabEncode');
-  check('stealth: no index and no verdict without the seed', stIdxBefore === 'NONE' && stNoSeed.includes('only be checked with the seed'), stNoSeed);
+  check('stealth: no index and no verdict without the seed', stIdxBefore === '—' && stNoSeed.includes('only be checked with the seed'), stNoSeed);
   r = await verify(st1, SEED);
-  check('stealth token verifies with the seed', ['VERIFIED', 'Internal ID: 101', 'Location: 1', 'Key Index: A2B3C4', 'Token Size: 96 chars, stealth'].every(x => r.includes(x)) && !r.includes('Typo'), oneLine(r));
+  check('stealth token verifies with the seed', ['Verified', 'Internal ID: 101', 'Location: 1', 'Key index: A2B3C4', '96 characters · stealth'].every(x => r.includes(x)) && !r.includes('Typo'), oneLine(r));
   r = await verify(flipHex(st1, 40), SEED);
-  check('stealth typo repaired and reported', r.includes('VERIFIED') && r.includes('Typo fixed: character 41'), oneLine(r));
-  check('stealth typo in salt not repaired', (await verify(flipHex(st1, 2), SEED)).includes('incorrect seed'));
-  check('stealth wrong seed fails', (await verify(st1, 'wrong seed')).includes('incorrect seed'));
-  check('stealth two typos fail', (await verify(flipHex(flipHex(st1, 30), 70), SEED)).includes('incorrect seed'));
+  check('stealth typo repaired and reported', r.includes('Verified') && r.includes('Typo fixed: character 41'), oneLine(r));
+  check('stealth typo in salt not repaired', (await verify(flipHex(st1, 2), SEED)).includes('wrong seed'));
+  check('stealth wrong seed fails', (await verify(st1, 'wrong seed')).includes('wrong seed'));
+  check('stealth two typos fail', (await verify(flipHex(flipHex(st1, 30), 70), SEED)).includes('wrong seed'));
   await p.click('#cardType [role=radio]:has-text("NFC sticker")');
   check('stealth sticker field space 1364', (await meter()).includes('/ 1364 bits'), await meter());
   const stLens = new Set();
@@ -190,7 +195,7 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   const sst = await p.evaluate(() => currentToken);
   check('stealth sticker length varies, never the standard 374', stLens.size > 1 && ![...stLens].includes(374) && [...stLens].every(l => l >= 38 && l % 2 === 0), [...stLens].join(','));
   r = await verify(sst, SEED);
-  check('stealth sticker token verifies', r.includes('VERIFIED') && r.includes(`Token Size: ${sst.length} chars, stealth`), oneLine(r));
+  check('stealth sticker token verifies', r.includes('Verified') && r.includes(`${sst.length} characters · stealth`), oneLine(r));
   await p.click('#cardType [role=radio]:has-text("MIFARE Classic")');
   await p.click('#stealthBtn');
   check('stealth off: standard token again', /^5[0-9A-F]{95}$/.test(await forge()) && (await meter()).startsWith('55 / 248'));
@@ -213,29 +218,29 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   tok = await forge();
   r = await verify(tok, SEED);
   check('all field types verify', ['Expiry Date: 31-12-2030', 'Amount: -12,50', 'Flag 1: Yes', 'Number A: -42', 'Name / Label: JAN DE VRIES', 'Internal ID: 101'].every(s => r.includes(s)), oneLine(r));
-  check('Forged in Dutch format', /Forged: \d{2}-\d{2}-\d{4} \d{2}:\d{2}:\d{2}/.test(r));
-  check('grouped multi-line lowercase paste verifies', (await verify(tok.match(/.{24}/g).map(l => l.match(/.{4}/g).join(' ')).join('\n').toLowerCase(), SEED)).includes('VERIFIED'));
+  check('Forged in Dutch format', /Forged \d{2}-\d{2}-\d{4} \d{2}:\d{2}:\d{2}/.test(r));
+  check('grouped multi-line lowercase paste verifies', (await verify(tok.match(/.{24}/g).map(l => l.match(/.{4}/g).join(' ')).join('\n').toLowerCase(), SEED)).includes('Verified'));
 
   // tampering / typos
-  check('wrong seed fails', (await verify(tok, 'wrong seed')).includes('Incorrect Seed'));
+  check('wrong seed fails', (await verify(tok, 'wrong seed')).includes('Wrong seed'));
   for (const [i, x] of [[1, 0x01], [3, 0x20], [20, 0x08], [40, 0x80], [45, 0x01]]) {
     r = await verify(tamper(tok, i, x), SEED);
-    check(`tamper byte ${i} (CRC fixed) rejected`, /FAILED|UNSUPPORTED/.test(r), r);
+    check(`tamper byte ${i} (CRC fixed) rejected`, /Not verified/.test(r), r);
   }
-  check('typo caught by CRC-16', (await verify(tok.slice(0, 50) + (tok[50] === 'A' ? 'B' : 'A') + tok.slice(51), 'x')).includes('CRC CHECK FAILED'));
-  if (tok[30] !== tok[31]) check('adjacent swap caught by CRC-16', (await verify(tok.slice(0, 30) + tok[31] + tok[30] + tok.slice(32), 'x')).includes('CRC CHECK FAILED'));
-  check('length error', (await verify(tok.slice(0, 90), 'x')).includes('got 90'));
-  check('non-hex error', (await verify(tok.slice(0, 95) + 'Z', 'x')).includes('non-hex'));
+  check('typo caught by CRC-16', (await verify(tok.slice(0, 50) + (tok[50] === 'A' ? 'B' : 'A') + tok.slice(51), 'x')).includes('Checksum failed'));
+  if (tok[30] !== tok[31]) check('adjacent swap caught by CRC-16', (await verify(tok.slice(0, 30) + tok[31] + tok[30] + tok.slice(32), 'x')).includes('Checksum failed'));
+  check('length error', (await verify(tok.slice(0, 90), 'x')).includes('this one has 90'));
+  check('non-hex error', (await verify(tok.slice(0, 95) + 'Z', 'x')).includes('Only 0–9 and A–F'));
 
   // validation + overflow
   await inputOf('Expiry Date').fill('31-02-2031');
   await p.click('#genBtn');
-  check('invalid date blocked inline', (await p.innerText('#genOutput')).includes('Expiry Date: not a real date'));
+  check('invalid date blocked inline', (await p.innerText('#genError')).includes('Expiry Date: not a real date'));
   await inputOf('Expiry Date').fill('31-12-2030');
   await add('Note', 'X'.repeat(31)); await add('Text A', 'Y.'.repeat(15) + 'Y');
   check('meter flags overflow', await p.$eval('#meter', m => m.classList.contains('over')), await meter());
   await p.click('#genBtn');
-  check('overflow blocks forging', (await p.innerText('#genOutput')).includes('Remove or shorten a field'));
+  check('overflow blocks forging', (await p.innerText('#genError')).includes('Remove or shorten a field'));
   await removeField('Text A'); await removeField('Note');
   await add('Note', 'ABCDEFG');
   check('back under the limit after removing', !(await p.$eval('#meter', m => m.classList.contains('over'))), await meter());
@@ -265,13 +270,13 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   check('sticker token is 374 hex, starts with 5', /^5[0-9A-F]{373}$/.test(tok), String(tok.length));
   check('write hint says NDEF Text record', (await p.innerText('#writeHint')).includes('NDEF Text record'));
   r = await verify(tok, SEED);
-  check('maximal sticker token verifies', r.includes('Note: ' + fullText('O')) && r.includes('Number A: -2147483647') && r.includes('Amount: -21.474.836,47') && r.includes('Token Size: 374 chars, NFC sticker'), oneLine(r));
-  for (const [i, x] of [[2, 0x10], [100, 0x01], [180, 0x80]]) check(`sticker tamper byte ${i} rejected`, /FAILED/.test(await verify(tamper(tok, i, x), SEED)));
-  check('sticker typo caught by CRC', (await verify(tok.slice(0, 200) + (tok[200] === 'A' ? 'B' : 'A') + tok.slice(201), 'x')).includes('CRC CHECK FAILED'));
+  check('maximal sticker token verifies', r.includes('Note: ' + fullText('O')) && r.includes('Number A: -2147483647') && r.includes('Amount: -21.474.836,47') && r.includes('374 characters · NFC sticker'), oneLine(r));
+  for (const [i, x] of [[2, 0x10], [100, 0x01], [180, 0x80]]) check(`sticker tamper byte ${i} rejected`, /Not verified/.test(await verify(tamper(tok, i, x), SEED)));
+  check('sticker typo caught by CRC', (await verify(tok.slice(0, 200) + (tok[200] === 'A' ? 'B' : 'A') + tok.slice(201), 'x')).includes('Checksum failed'));
   await p.click('#cardType [role=radio]:has-text("MIFARE Classic")');
   check('back to classic shows overflow', await p.$eval('#meter', m => m.classList.contains('over')));
   await p.click('#genBtn');
-  check('overflow message suggests larger card type', (await p.innerText('#genOutput')).includes('larger card type'));
+  check('overflow message suggests larger card type', (await p.innerText('#genError')).includes('larger card type'));
   await p.click('#cardType [role=radio]:has-text("NFC sticker")');
   await forge();
 
