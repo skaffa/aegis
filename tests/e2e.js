@@ -164,6 +164,37 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   check('default fields verify', ['Internal ID: 101', 'Version: 1.0', 'Project Type: 10', 'Location: 1', 'Token Size: 96 chars, MIFARE'].every(s => r.includes(s)), oneLine(r));
   check('index detected', (await p.innerText('#detIdxText')) === 'A2B3C4');
 
+  // ---------------- stealth mode ----------------
+  const flipHex = (t, i) => t.slice(0, i) + (parseInt(t[i], 16) ^ 6).toString(16).toUpperCase() + t.slice(i + 1);
+  await p.click('#stealthBtn');
+  check('stealth switch on, MIFARE field space 236', await p.$eval('#stealthBtn', b => b.getAttribute('aria-checked')) === 'true' && (await meter()).startsWith('55 / 236'), await meter());
+  const st1 = await forge(), st2 = await forge();
+  check('stealth token: 96 hex, differs every time', /^[0-9A-F]{96}$/.test(st1) && st1 !== st2);
+  check('write hint says stealth', (await p.innerText('#writeHint')).includes('stealth'));
+  await p.click('#tabDecode'); await p.fill('#verKey', ''); await p.fill('#verInput', st1); await p.waitForTimeout(100);
+  const stIdxBefore = await p.innerText('#detIdxText');
+  await p.click('#verBtn'); await p.waitForTimeout(50);
+  const stNoSeed = await out(); await p.click('#tabEncode');
+  check('stealth: no index and no verdict without the seed', stIdxBefore === 'NONE' && stNoSeed.includes('only be checked with the seed'), stNoSeed);
+  r = await verify(st1, SEED);
+  check('stealth token verifies with the seed', ['VERIFIED', 'Internal ID: 101', 'Location: 1', 'Key Index: A2B3C4', 'Token Size: 96 chars, stealth'].every(x => r.includes(x)) && !r.includes('Typo'), oneLine(r));
+  r = await verify(flipHex(st1, 40), SEED);
+  check('stealth typo repaired and reported', r.includes('VERIFIED') && r.includes('Typo fixed: character 41'), oneLine(r));
+  check('stealth typo in salt not repaired', (await verify(flipHex(st1, 2), SEED)).includes('incorrect seed'));
+  check('stealth wrong seed fails', (await verify(st1, 'wrong seed')).includes('incorrect seed'));
+  check('stealth two typos fail', (await verify(flipHex(flipHex(st1, 30), 70), SEED)).includes('incorrect seed'));
+  await p.click('#cardType [role=radio]:has-text("NFC sticker")');
+  check('stealth sticker field space 1364', (await meter()).includes('/ 1364 bits'), await meter());
+  const stLens = new Set();
+  for (let i = 0; i < 5; i++) stLens.add((await forge()).length);
+  const sst = await p.evaluate(() => currentToken);
+  check('stealth sticker length varies, never the standard 374', stLens.size > 1 && ![...stLens].includes(374) && [...stLens].every(l => l >= 38 && l % 2 === 0), [...stLens].join(','));
+  r = await verify(sst, SEED);
+  check('stealth sticker token verifies', r.includes('VERIFIED') && r.includes(`Token Size: ${sst.length} chars, stealth`), oneLine(r));
+  await p.click('#cardType [role=radio]:has-text("MIFARE Classic")');
+  await p.click('#stealthBtn');
+  check('stealth off: standard token again', /^5[0-9A-F]{95}$/.test(await forge()) && (await meter()).startsWith('55 / 248'));
+
   // custom menu
   await p.click('#addFieldBtn');
   check('menu lists the 19 unused fields', await p.$eval('#addFieldMenu', m => !m.hidden && m.querySelectorAll('[role=menuitem]').length === 19));

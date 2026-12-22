@@ -15,10 +15,11 @@ The **Encode** and **Decode** buttons at the top switch between the two views. T
 2. Enter a 6-character **key index**, or press the dice for a random one. It tells you later which seed a token belongs to.
 3. Pick the **card type** (see below).
 4. Add the **data fields** you want with **+ Add Field**. The meter shows how many bits are left.
-5. Press **Forge Aegis Token**, then **Copy**. Copy gives the bare hex string without spaces.
+5. Optionally switch on **Stealth** (see [Stealth tokens](#stealth-tokens)).
+6. Press **Forge Aegis Token**, then **Copy**. Copy gives the bare hex string without spaces.
 
 **Verify a token** (Decode)
-Paste the token (spaces and line breaks are ignored), enter the seed and press **Decrypt & Verify**. The detected key index appears as soon as the whole token is in, before the seed is entered. A typo is caught by the checksum even without the seed.
+Paste the token (spaces and line breaks are ignored), enter the seed and press **Decrypt & Verify**. For standard tokens the detected key index appears as soon as the whole token is in, before the seed is entered, and a typo is caught by the checksum even without the seed. Stealth tokens are recognised automatically, but only once the seed is entered.
 
 ## Card types
 
@@ -113,7 +114,26 @@ Example costs: `101` → 10 bits, `1.0` → 19, `20261231` → 38, `JAN DE VRIES
 
 **Adding fields:** add new fields to the **end** of `FIELDS` in `index.html`, never reorder or remove entries, and give the new catalogue size a new format marker in `MARKER_CATALOGUE` (keep the old entry). The field-set number depends on the catalogue size, so the marker tells the verifier which size a token was made with; the page refuses to load if the size and the marker disagree.
 
-### Older tokens
+## Stealth tokens
+
+A standard token can be recognised without the seed: it starts with `5`, ends in a valid CRC-16 and carries a readable key index. A random string passes all three about once in 2 million tries, so a tool can spot Aegis tokens with near certainty. A **stealth** token has none of these: every byte is either random or derived from the seed, so without the seed it cannot be told apart from random data, even by someone who has this page's source.
+
+| Bits | Part | Notes |
+|---|---|---|
+| 32 | Salt | Random. Used as the PBKDF2 salt, so every token has its own keys and seed guesses cannot be tested against many tokens at once |
+| 48 | Seal | HMAC-SHA256(MAC key, `aegis/s1` ‖ salt ‖ length (2 bytes) ‖ plaintext), cut to 48 bits |
+| rest | Ciphertext | Plaintext XOR HMAC-SHA256(encryption key, seal ‖ counter) |
+
+The plaintext is the key index (32 bits), forge time (32), field count (4), then the field set and values exactly as in a standard token, then zero padding. Keys: PBKDF2-SHA256 (600,000 rounds) of the seed with `aegis-crypto-forge/stealth/` + salt as salt, split with HKDF (`aegis/s1/mac`, `aegis/s1/enc`).
+
+- **Size:** a MIFARE stealth token is always 96 characters (a full sector) with 236 bits for fields, 12 fewer than standard. A sticker stealth token is as long as its data needs plus 0–16 random bytes (at least 38 characters), so its length is no fingerprint; it holds up to 1,364 bits of fields, so every field combination still fits.
+- **Decoding:** there is no switch. Decode first runs the standard checks. If they fail, or the standard seal does not match, it tries the token as a stealth token with the entered seed.
+- **Typos:** without the seed, a stealth token cannot be checked at all. With the seed, if the token fails, the page tries every single-character change outside the first 8 characters (the salt) and reports the fix, for example "character 41 should be 3, not 5". That is at most 1,320 tries for a MIFARE token; it raises the chance of a forgery passing from 1 in 2.8 × 10¹⁴ to about 1 in 2 × 10¹¹ (sticker-size tokens about 1 in 5 × 10¹⁰).
+- **Key index:** only shown after a successful verify.
+- **What it cannot hide:** that something is stored. Random bytes in a sector, or a hex string on a sticker or in a QR code, look like encrypted data from any system, just not from this one.
+- **Versions:** no version number is stored. A future stealth format gets new HKDF labels (`aegis/s2/…`) and a new entry in `STEALTH.VERSIONS`; the decoder tries each version, which costs no extra key stretching.
+
+## Older tokens
 
 v4 tokens (the previous 96/392-character format) are refused as unsupported; only test tokens were ever made in it.
 
@@ -136,7 +156,7 @@ Test token (v5, MIFARE size; Internal ID 101, Version 1.0, Project Type 10, Loca
 
 ## Tests
 
-`tests/e2e.js` runs the page in headless Chromium. It covers both card types, every field type at its limits, 4,000 random encode/decode round trips (checking that the meter's bit counts match what is written), tampered and mistyped tokens, the legacy format, the custom menus, and the layout on phone and desktop widths.
+`tests/e2e.js` runs the page in headless Chromium. It covers both card types, every field type at its limits, 4,000 random encode/decode round trips (checking that the meter's bit counts match what is written), tampered and mistyped tokens, stealth tokens (including typo repair), the legacy format, the custom menus, and the layout on phone and desktop widths.
 
 ```bash
 npm install --no-save playwright && npx playwright install chromium

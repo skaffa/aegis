@@ -80,7 +80,14 @@
         .menu button:hover, .menu button:focus-visible { background: #1e293b; outline: none; }
         .menu .hint { color: var(--dim); font-size: 0.7rem; }
 
-        #genBtn { margin-top: 4px; }
+        .forge-row { display: flex; gap: 6px; margin-top: 4px; }
+        .forge-row #genBtn { flex: 1; }
+        button.switch { background: #0f172a; border: 1px solid var(--border); color: var(--muted); flex: none; }
+        button.switch::before { content: ''; width: 9px; height: 9px; border-radius: 50%; border: 2px solid currentColor; }
+        button.switch:hover { background: #1e293b; }
+        button.switch[aria-checked="true"] { background: #6d28d9; border-color: #8b5cf6; color: #fff; }
+        button.switch[aria-checked="true"]::before { background: currentColor; }
+        .fix-note { color: #fbbf24; margin-bottom: 4px; word-break: normal; overflow-wrap: anywhere; }
         .result { background: #020617; padding: 5px 10px; border-radius: 4px; margin-top: 5px; word-break: break-all; border: 1px solid var(--primary); font-family: var(--mono); font-size: 0.85rem; color: var(--primary); line-height: 1.4; }
         .token-box { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
         .token-box #genOutput { flex: 1 1 auto; min-width: 0; }
@@ -196,7 +203,11 @@
         </div>
         <div id="fieldList" role="group" aria-labelledby="fieldsLabel"></div>
 
-        <button type="button" class="full" id="genBtn">Forge Aegis Token</button>
+        <div class="forge-row">
+            <button type="button" class="switch" id="stealthBtn" role="switch" aria-checked="false" aria-describedby="stealthTip" data-tip="Looks like random data; only checkable with the seed">Stealth</button>
+            <button type="button" class="full" id="genBtn">Forge Aegis Token</button>
+        </div>
+        <span id="stealthTip" hidden>Stealth tokens look like random data and can only be checked with the seed.</span>
         <div class="result token-box">
             <div id="genOutput" aria-live="polite"><span class="muted">Awaiting generation...</span></div>
             <button type="button" class="secondary copy-btn" id="copyBtn" hidden>Copy</button>
@@ -206,7 +217,7 @@
 
     <section id="verSection" role="tabpanel" aria-labelledby="tabDecode" hidden>
         <div class="label-row">
-            <label class="label" for="verInput">Hex Token String (96 or 374 Chars)</label>
+            <label class="label" for="verInput">Hex Token String</label>
             <span class="label">Index: <span id="detIdxText" aria-live="polite">NONE</span></span>
         </div>
         <textarea id="verInput" rows="2" placeholder="Paste token (spaces and line breaks are ignored)..." autocomplete="off" spellcheck="false" autocapitalize="characters"></textarea>
@@ -238,6 +249,7 @@
             <br>- <strong>HMAC-SHA256 Seal (48 bits):</strong> Proves the token was made with this seed and index and has not been altered.
             <br>- <strong>Encryption:</strong> The time stamp and all fields are encrypted with a key derived from the seed, so the token looks random and its contents are unreadable without the seed.
         </p>
+        <p><strong>Stealth:</strong> Switch it on before forging and the token has no marker, no checksum and no readable index: every byte is random or derived from the seed, so without the seed nobody, not even a custom tool, can tell it from random data or see that it is an Aegis token. MIFARE tokens stay 96 chars (236 bits for fields); sticker tokens are only as long as the data needs, plus a random extra, so their length gives nothing away. Decode recognises stealth tokens by itself once the seed is entered. The trade-offs: a typo is only caught with the seed (one wrong character is then repaired and reported, except in the first 8), and the key index only appears after verifying.</p>
         <p><em>Older 44-character (v2) tokens can still be verified.</em></p>
         <button type="button" class="full" id="helpClose" style="margin-top: 15px;">Close Diagnostics</button>
     </dialog>
@@ -312,6 +324,30 @@ const PROFILES = [
 ];
 const profileByHexLen = len => PROFILES.find(p => p.hexLen === len) || null;
 let activeProfile = PROFILES[0];
+
+/* Stealth tokens: no marker, no CRC, no readable index. Every byte is random or
+ * derived from the seed, so without the seed a token cannot be told apart from
+ * random data.
+ *   32  salt        random; PBKDF2 salt, so every token has its own keys
+ *   48  seal        HMAC-SHA256(macKey, "aegis/s1" | salt | length | plaintext), truncated
+ *   ..  ciphertext  plaintext XOR HMAC-SHA256(encKey, seal | n) keystream
+ * Plaintext: key index (32) | timestamp (32) | field count (4) | field set + values | zero padding.
+ * Length: classic is always 48 bytes (a full sector). Sticker tokens are as long as
+ * the data needs plus 0-16 random bytes, so the length is no fingerprint; up to 189
+ * bytes of data, which fits every field combination. The decoder tries each known
+ * stealth version (different HKDF labels), so no version number is stored. */
+const STEALTH = {
+    SALT_BYTES: 4, SEAL_BYTES: 6, INDEX_BITS: 32,
+    KDF_SALT_PREFIX: 'aegis-crypto-forge/stealth/',
+    VERSIONS: [{ v: 1, catalogue: 23 }],          // newest first
+    SIZES: { classic: { fit: 48, pad: 0 }, sticker: { fit: 189, pad: 16 } }
+};
+const STEALTH_OVERHEAD_BITS = (STEALTH.SALT_BYTES + STEALTH.SEAL_BYTES) * 8 + STEALTH.INDEX_BITS + FMT.TIME_BITS + FMT.COUNT_BITS;  // 148
+const STEALTH_MIN_BYTES = Math.ceil(STEALTH_OVERHEAD_BITS / 8);
+const STEALTH_MAX_BYTES = Math.max(...Object.values(STEALTH.SIZES).map(z => z.fit + z.pad));
+const stealthFieldBits = profile => STEALTH.SIZES[profile.id].fit * 8 - STEALTH_OVERHEAD_BITS;
+let stealthOn = false;
+const fieldMax = profile => stealthOn ? stealthFieldBits(profile) : profile.fieldBits;
 const LEGACY_HEX = 44;
 const INDEX_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const RANDOM_INDEX_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';   // excludes 0, 1, I, L, O
@@ -553,6 +589,7 @@ const FIELDS = [
     { name: 'Date B', type: 'date' }
 ].map((f, code) => ({ ...f, code }));
 if (MARKER_CATALOGUE[FMT.MARKER] !== FIELDS.length) throw new Error('Catalogue size changed: add a new format marker');
+if (STEALTH.VERSIONS[0].catalogue !== FIELDS.length) throw new Error('Catalogue size changed: add a new stealth version');
 
 // Which fields are present, as one number (combinatorial number system):
 // rank = sum of C(code_i, i) over the present codes in ascending order.
@@ -593,16 +630,20 @@ function unpackIndex(v) {
 
 /* ---------------- v5 crypto ---------------- */
 
-async function deriveKeys(seed, index) {
+// PBKDF2 stretch of the seed; returns an HKDF key to split into sub-keys.
+async function stretchSeed(seed, salt) {
     const password = await crypto.subtle.importKey('raw', ENCODER.encode(seed.normalize('NFC')), 'PBKDF2', false, ['deriveBits']);
     const master = await crypto.subtle.deriveBits(
-        { name: 'PBKDF2', hash: 'SHA-256', salt: ENCODER.encode(FMT.KDF_SALT_PREFIX + index), iterations: FMT.KDF_ITERATIONS },
-        password, 256);
-    const hkdf = await crypto.subtle.importKey('raw', master, 'HKDF', false, ['deriveKey']);
-    const subKey = info => crypto.subtle.deriveKey(
-        { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: ENCODER.encode(info) },
-        hkdf, { name: 'HMAC', hash: 'SHA-256', length: 256 }, false, ['sign']);
-    return { mac: await subKey('aegis/v5/mac'), enc: await subKey('aegis/v5/enc') };
+        { name: 'PBKDF2', hash: 'SHA-256', salt, iterations: FMT.KDF_ITERATIONS }, password, 256);
+    return crypto.subtle.importKey('raw', master, 'HKDF', false, ['deriveKey']);
+}
+const hmacSubKey = (hkdf, info) => crypto.subtle.deriveKey(
+    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: ENCODER.encode(info) },
+    hkdf, { name: 'HMAC', hash: 'SHA-256', length: 256 }, false, ['sign']);
+
+async function deriveKeys(seed, index) {
+    const hkdf = await stretchSeed(seed, ENCODER.encode(FMT.KDF_SALT_PREFIX + index));
+    return { mac: await hmacSubKey(hkdf, 'aegis/v5/mac'), enc: await hmacSubKey(hkdf, 'aegis/v5/enc') };
 }
 
 async function computeSeal(macKey, indexVal, body, profile) {
@@ -637,8 +678,7 @@ function encodeFields(timestamp, entries, profile) {
     return w.value;
 }
 
-function decodeFields(body, profile, marker = FMT.MARKER) {
-    const size = MARKER_CATALOGUE[marker];
+function decodeFields(body, profile, marker = FMT.MARKER, size = MARKER_CATALOGUE[marker]) {
     const r = new BitReader(body, profile.bodyBits);
     const timestamp = Number(r.read(FMT.TIME_BITS));
     const ctx = { forgeDay: forgeDayOf(timestamp) };
@@ -682,6 +722,90 @@ async function parseToken(bytes, profile) {
     const seal = r.read(FMT.SEAL_BITS);
     const indexVal = maskedIndex ^ await indexMask(seal);
     return { crcOk: true, profile, marker, indexVal, index: unpackIndex(indexVal), ciphertext, seal };
+}
+
+/* ---------------- Stealth tokens ---------------- */
+
+async function stealthKeys(seed, salt) {
+    const hkdf = await stretchSeed(seed, concatBytes(ENCODER.encode(STEALTH.KDF_SALT_PREFIX), salt));
+    return Promise.all(STEALTH.VERSIONS.map(async ver => ({
+        ver, mac: await hmacSubKey(hkdf, `aegis/s${ver.v}/mac`), enc: await hmacSubKey(hkdf, `aegis/s${ver.v}/enc`)
+    })));
+}
+async function stealthSeal(keys, salt, length, plaintext, ptBits) {
+    const msg = concatBytes(ENCODER.encode(`aegis/s${keys.ver.v}`), salt, [length >> 8, length & 0xFF], bigToBytes(plaintext, ptBits / 8));
+    return bytesToBig(new Uint8Array(await crypto.subtle.sign('HMAC', keys.mac, msg)).slice(0, STEALTH.SEAL_BYTES));
+}
+const stealthLayout = length => {
+    const ptBits = (length - STEALTH.SALT_BYTES - STEALTH.SEAL_BYTES) * 8;
+    const bodyBits = ptBits - STEALTH.INDEX_BITS;
+    return { ptBits, body: { bodyBits, fieldBits: bodyBits - FMT.TIME_BITS - FMT.COUNT_BITS } };
+};
+const randomInt = n => crypto.getRandomValues(new Uint32Array(1))[0] % n;   // n <= 17: bias is negligible
+
+async function buildStealthToken({ seed, index, timestamp, entries, profile }) {
+    const size = STEALTH.SIZES[profile.id];
+    const needed = Math.ceil((STEALTH_OVERHEAD_BITS + fieldsBits(entries, { forgeDay: forgeDayOf(timestamp) })) / 8);
+    if (needed > size.fit) throw new RangeError('Fields do not fit');
+    const length = size.pad ? Math.max(needed, STEALTH_MIN_BYTES) + randomInt(size.pad + 1) : size.fit;
+    const salt = crypto.getRandomValues(new Uint8Array(STEALTH.SALT_BYTES));
+    const keys = (await stealthKeys(seed, salt))[0];
+    const { ptBits, body } = stealthLayout(length);
+    const plaintext = (packIndex(index) << BigInt(body.bodyBits)) | encodeFields(timestamp, entries, body);
+    const seal = await stealthSeal(keys, salt, length, plaintext, ptBits);
+    const ciphertext = plaintext ^ await bodyKeystream(keys.enc, seal, { bodyBits: ptBits });
+    return bytesToHex(concatBytes(salt, bigToBytes(seal, STEALTH.SEAL_BYTES), bigToBytes(ciphertext, ptBits / 8)));
+}
+
+function decodeStealthPlaintext(plaintext, layout, ver) {
+    const index = unpackIndex(plaintext >> BigInt(layout.body.bodyBits));
+    if (!index) return null;
+    try {
+        const body = plaintext & ((1n << BigInt(layout.body.bodyBits)) - 1n);
+        return { index, ...decodeFields(body, layout.body, undefined, ver.catalogue) };
+    } catch { return null; }
+}
+
+/* Verify a possible stealth token. If it fails as given, try every single
+ * hex-character change outside the salt (a typo there would need a new PBKDF2 per
+ * try). Returns { index, timestamp, fields, fix } or null. */
+async function verifyStealth(bytes, seed) {
+    const length = bytes.length;
+    if (length < STEALTH_MIN_BYTES || length > STEALTH_MAX_BYTES) return null;
+    const salt = bytes.slice(0, STEALTH.SALT_BYTES);
+    const seal0 = bytesToBig(bytes.subarray(STEALTH.SALT_BYTES, STEALTH.SALT_BYTES + STEALTH.SEAL_BYTES));
+    const layout = stealthLayout(length);
+    const ct = bytesToBig(bytes.subarray(STEALTH.SALT_BYTES + STEALTH.SEAL_BYTES));
+    const sealHex = STEALTH.SALT_BYTES * 2, ctHex = sealHex + STEALTH.SEAL_BYTES * 2;
+    const nibble = pos => parseInt(bytesToHex(bytes.subarray(pos >> 1, (pos >> 1) + 1))[pos & 1], 16);
+
+    for (const keys of await stealthKeys(seed, salt)) {
+        const ks0 = await bodyKeystream(keys.enc, seal0, { bodyBits: layout.ptBits });
+        const pt0 = ct ^ ks0;
+        const check = async (seal, pt, fix) => {
+            if (await stealthSeal(keys, salt, length, pt, layout.ptBits) !== seal) return null;
+            const r = decodeStealthPlaintext(pt, layout, keys.ver);
+            return r && { ...r, fix };
+        };
+        const exact = await check(seal0, pt0, null);
+        if (exact) return exact;
+
+        // Candidate single-character fixes: [position, delta]
+        const tries = [];
+        for (let pos = sealHex; pos < length * 2; pos++) for (let x = 1; x < 16; x++) tries.push([pos, x]);
+        for (let i = 0; i < tries.length; i += 128) {
+            const found = (await Promise.all(tries.slice(i, i + 128).map(async ([pos, x]) => {
+                const fix = { pos, from: nibble(pos), to: nibble(pos) ^ x };
+                if (pos >= ctHex) {                      // ciphertext: keystream unchanged
+                    return check(seal0, pt0 ^ (BigInt(x) << BigInt(layout.ptBits - 4 * (pos - ctHex + 1))), fix);
+                }
+                const seal = seal0 ^ (BigInt(x) << BigInt(STEALTH.SEAL_BYTES * 8 - 4 * (pos - sealHex + 1)));
+                return check(seal, ct ^ await bodyKeystream(keys.enc, seal, { bodyBits: layout.ptBits }), fix);
+            }))).find(Boolean);
+            if (found) return found;
+        }
+    }
+    return null;
 }
 
 async function verifyToken(parsed, seed) {
@@ -761,8 +885,9 @@ const dateFmt = new Intl.DateTimeFormat('nl-NL', { day: '2-digit', month: '2-dig
 const timeFmt = new Intl.DateTimeFormat('nl-NL', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 const formatDutch = d => `${dateFmt.format(d)} ${timeFmt.format(d)}`;
 
-function renderVerified(box, rows, timestamp, legacy, size = '') {
+function renderVerified(box, rows, timestamp, legacy, size = '', note = '') {
     const parts = [el('div', '✔ AEGIS SEAL VERIFIED', 'verified-head')];
+    if (note) parts.push(el('div', note, 'fix-note'));
     if (rows.length) {
         const grid = el('div', undefined, 'result-fields');
         for (const [label, value] of rows) {
@@ -828,12 +953,13 @@ function updateMeter() {
         r.bitsEl.textContent = b === null ? '— bits' : `${b} bits`;
         if (b !== null) used += b;
     }
-    const max = activeProfile.fieldBits;
+    const max = fieldMax(activeProfile);
     const over = used > max;
     $('meter').classList.toggle('over', over);
     $('meterFill').style.width = Math.min(100, used / max * 100) + '%';
     $('meterText').replaceChildren(`${used} / ${max} bits` + (over ? ' (too much)' : ''));
     if (rows.length) $('meterText').append(el('span', ` · field list ${listBits}`, 'meter-extra'));
+    if (stealthOn) $('meterText').append(el('span', ' · stealth', 'meter-extra'));
     $('addFieldBtn').disabled = rows.length >= FMT.MAX_FIELDS || rows.length >= FIELDS.length;
     if (!rows.length && !$('fieldList').querySelector('.fields-empty')) {
         $('fieldList').append(el('div', 'No fields. The token will only carry its forge time.', 'fields-empty'));
@@ -926,9 +1052,11 @@ document.addEventListener('pointerdown', e => {
 
 let currentToken = '';
 
-function showToken(hex, profile) {
+function showToken(hex, profile, stealth = false) {
     currentToken = hex;
-    $('writeHint').textContent = `${profile.name}, ${hex.length} chars. ${profile.writeHint}`;
+    $('writeHint').textContent = stealth
+        ? `${profile.name}, stealth, ${hex.length} chars. ${profile.writeHint}` + (STEALTH.SIZES[profile.id].pad ? ' The length varies per token on purpose.' : '')
+        : `${profile.name}, ${hex.length} chars. ${profile.writeHint}`;
     $('writeHint').hidden = false;
     const out = $('genOutput');
     out.replaceChildren(...hex.match(/.{4}/g).map(g => el('span', g, 'token-group')));
@@ -968,7 +1096,9 @@ async function generate() {
     const timestamp = Math.floor(Date.now() / 1000);
     const used = fieldsBits(entries, { forgeDay: forgeDayOf(timestamp) });
     const profile = activeProfile;
-    if (used > profile.fieldBits) problems.push([null, `Fields use ${used} of ${profile.fieldBits} bits. Remove or shorten a field, or pick a larger card type.`]);
+    const stealth = stealthOn;
+    const max = fieldMax(profile);
+    if (used > max) problems.push([null, `Fields use ${used} of ${max} bits. Remove or shorten a field, or pick a larger card type.`]);
 
     if (problems.length) {
         problems.forEach(([input]) => input && markField(input, true));
@@ -979,7 +1109,8 @@ async function generate() {
 
     await withBusy($('genBtn'), 'Forging…', async () => {
         try {
-            showToken(await buildToken({ seed, index, timestamp, entries, profile }), profile);
+            const build = stealth ? buildStealthToken : buildToken;
+            showToken(await build({ seed, index, timestamp, entries, profile }), profile, stealth);
         } catch (e) {
             console.error(e);
             showGenError('GENERATION ERROR');
@@ -1019,7 +1150,7 @@ async function autoDetectIndex() {
 
 async function detectIndexText(hex) {
     if (!hex || !/^[0-9A-F]+$/.test(hex)) return 'NONE';
-    if (parseInt(hex[0], 16) >= 8) return hex.length >= 12 ? legacyIndex(hexToBytes(hex.slice(0, 12))) : 'NONE';
+    if (hex.length === LEGACY_HEX) return parseInt(hex[0], 16) >= 8 && legacyCrcOk(hexToBytes(hex)) ? legacyIndex(hexToBytes(hex.slice(0, 12))) : 'NONE';
     const profile = profileByHexLen(hex.length);
     if (!profile) return 'NONE';
     const parsed = await parseToken(hexToBytes(hex), profile);
@@ -1031,40 +1162,59 @@ async function verify() {
     const seed = $('verKey').value;
     const hex = cleanToken($('verInput').value);
 
+    if (!hex) return showMessage(out, 'Paste a token first.');
     if (!/^[0-9A-F]*$/.test(hex)) return showMessage(out, 'ERROR: Token contains non-hex characters (only 0-9 and A-F allowed).');
-    const profile = profileByHexLen(hex.length);
-    if (!profile && hex.length !== LEGACY_HEX) {
-        const sizes = PROFILES.map(p => p.hexLen).join(' or ');
-        return showMessage(out, `ERROR: Invalid token length (Expected ${sizes} chars, or 44 for older tokens; got ${hex.length}).`);
-    }
+    if (hex.length % 2) return showMessage(out, `ERROR: Odd number of hex characters (${hex.length}); a character is missing or extra.`);
 
+    // 1. Standard checks, which need no seed.
     const bytes = hexToBytes(hex);
-    const legacy = hex.length === LEGACY_HEX;
-    let parsed = null;
-    if (legacy) {
-        if (parseInt(hex[0], 16) < 8) return showMessage(out, '❌ UNSUPPORTED TOKEN FORMAT');
-        if (!legacyCrcOk(bytes)) return showMessage(out, '❌ CRC CHECK FAILED (Typo or Corruption Detected)');
+    const profile = profileByHexLen(hex.length);
+    let std = null, stdError = '';
+    if (hex.length === LEGACY_HEX) {
+        if (parseInt(hex[0], 16) < 8) stdError = 'UNSUPPORTED TOKEN FORMAT';
+        else if (!legacyCrcOk(bytes)) stdError = 'CRC CHECK FAILED (Typo or Corruption Detected)';
+        else std = { legacy: true };
+    } else if (profile) {
+        const parsed = await parseToken(bytes, profile);
+        if (!parsed.crcOk) stdError = 'CRC CHECK FAILED (Typo or Corruption Detected)';
+        else if (!MARKER_CATALOGUE[parsed.marker]) stdError = `UNSUPPORTED TOKEN FORMAT (v${parsed.marker})`;
+        else if (!parsed.index) stdError = 'FAILED: Invalid key index in token';
+        else std = { parsed };
     } else {
-        parsed = await parseToken(bytes, profile);
-        if (!parsed.crcOk) return showMessage(out, '❌ CRC CHECK FAILED (Typo or Corruption Detected)');
-        if (!MARKER_CATALOGUE[parsed.marker]) return showMessage(out, `❌ UNSUPPORTED TOKEN FORMAT (v${parsed.marker})`);
-        if (!parsed.index) return showMessage(out, '❌ FAILED: Invalid key index in token.');
+        const sizes = PROFILES.map(p => p.hexLen).join(' or ');
+        stdError = `Not a standard token length (standard tokens are ${sizes} chars, older ones 44; got ${hex.length})`;
     }
+    // 2. Anything else may be a stealth token, which only the seed can tell.
+    const maybeStealth = bytes.length >= STEALTH_MIN_BYTES && bytes.length <= STEALTH_MAX_BYTES;
 
-    if (!seed) return showMessage(out, 'Enter seed to verify signature.');
+    if (!seed) {
+        if (std) return showMessage(out, 'Enter seed to verify signature.');
+        return showMessage(out, `❌ ${stdError}.` + (maybeStealth ? ' A stealth token can only be checked with the seed: enter it to try.' : ''));
+    }
 
     await withBusy($('verBtn'), 'Verifying…', async () => {
         try {
-            if (legacy) {
+            if (std?.legacy) {
                 const result = await verifyLegacy(bytes, seed);
-                if (result) renderVerified(out, result.rows, result.timestamp, true);
-                else showMessage(out, '❌ FAILED: Incorrect Seed or Data.');
-            } else {
-                const result = await verifyToken(parsed, seed);
-                if (!result) return showMessage(out, '❌ FAILED: Incorrect Seed or Data.');
-                const fieldRows = result.fields.map(({ field, value }) => [field.name, TYPES[field.type].format(value)]);
-                renderVerified(out, fieldRows, result.timestamp, false, `Token Size: ${profile.hexLen} chars, ${profile.name}`);
+                if (result) return renderVerified(out, result.rows, result.timestamp, true);
+            } else if (std) {
+                const result = await verifyToken(std.parsed, seed);
+                if (result) {
+                    const fieldRows = result.fields.map(({ field, value }) => [field.name, TYPES[field.type].format(value)]);
+                    return renderVerified(out, fieldRows, result.timestamp, false, `Token Size: ${profile.hexLen} chars, ${profile.name}`);
+                }
             }
+            // A stealth token can look standard by chance (1 in ~1 million), so try stealth after a failed standard check too.
+            const st = maybeStealth ? await verifyStealth(bytes, seed) : null;
+            if (st) {
+                const fieldRows = st.fields.map(({ field, value }) => [field.name, TYPES[field.type].format(value)]);
+                fieldRows.push(['Key Index', st.index]);
+                $('detIdxText').textContent = st.index;
+                const note = st.fix ? `⚠ Typo fixed: character ${st.fix.pos + 1} should be ${st.fix.to.toString(16).toUpperCase()}, not ${st.fix.from.toString(16).toUpperCase()}. Correct your copy.` : '';
+                return renderVerified(out, fieldRows, st.timestamp, false, `Token Size: ${hex.length} chars, stealth`, note);
+            }
+            if (std) return showMessage(out, '❌ FAILED: Incorrect Seed or Data.');
+            showMessage(out, `❌ ${stdError}.` + (maybeStealth ? ' As a stealth token: incorrect seed, or more than one typo.' : ''));
         } catch (e) {
             console.error(e);
             showMessage(out, 'DECRYPT ERROR');
@@ -1073,6 +1223,12 @@ async function verify() {
 }
 
 /* ---------------- Wiring ---------------- */
+
+$('stealthBtn').addEventListener('click', () => {
+    stealthOn = !stealthOn;
+    $('stealthBtn').setAttribute('aria-checked', String(stealthOn));
+    updateMeter();
+});
 
 // Encode / Decode views (custom tabs). The view is kept in the URL hash, so a reload keeps it.
 const TABS = [$('tabEncode'), $('tabDecode')];
