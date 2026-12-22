@@ -23,9 +23,9 @@ Paste the token (spaces and line breaks are ignored), enter the seed and press *
 | Card type | Token length | How to write it |
 |---|---|---|
 | MIFARE Classic sector | 96 hex chars = 48 bytes | Raw bytes in the 3 data blocks of one sector |
-| NFC sticker (NTAG215) | 392 hex chars = 196 bytes | An NDEF Text record containing the hex |
+| NFC sticker (NTAG215) | 374 hex chars = 187 bytes | An NDEF Text record containing the hex |
 
-The verifier accepts both lengths. A 96-character token also fits as a Text record on any NTAG213/215/216 sticker (106 bytes as NDEF), so one size can serve both card types. The 392-character size is large enough for *every* possible combination of fields (at most 1,430 bits).
+The verifier accepts both lengths. A 96-character token also fits as a Text record on any NTAG213/215/216 sticker (106 bytes as NDEF), so one size can serve both card types. The 374-character size is large enough for *every* possible combination of fields (at most 1,357 bits); as a Text record it takes 389 of the sticker's 496 bytes.
 
 ## Writing to cards with a phone
 
@@ -61,27 +61,27 @@ The first line loads the key into the reader, the second logs in to sector 15 wi
 
 ## Printing (QR code and sticker text)
 
-- Uppercase hex fits a QR code's compact alphanumeric mode. A 96-character token needs about QR version 5 at medium error correction (37×37 modules); a 392-character token needs about version 12 (65×65). Put the bare string in the QR, without spaces.
+- Uppercase hex fits a QR code's compact alphanumeric mode. A 96-character token needs about QR version 5 at medium error correction (37×37 modules); a 374-character token needs about version 12 (65×65). Put the bare string in the QR, without spaces.
 - For printed text, use the page's layout: groups of 4, 6 groups per line. A 96-character token is 4 lines.
 
-## Token format (v4)
+## Token format (v5)
 
 | Bits | Part | Notes |
 |---|---|---|
-| 4 | Format marker | `0100` = v4, so every token starts with `4` |
+| 4 | Format marker | `0101` = v5, so every token starts with `5` |
 | 32 | Key index | 6 chars of A–Z/0–9 packed base-36, XOR a public mask derived from the seal. Readable without the seed, but looks different in every token |
-| body | Encrypted body | forge time (32 bits, Unix seconds) + field count (4 bits) + fields + zero padding |
+| body | Encrypted body | forge time (32 bits, Unix seconds) + field count (4 bits) + field set + values + zero padding |
 | 48 | Seal | HMAC-SHA256 over marker, index and body, cut to 48 bits |
 | 16 | CRC-16 | CRC-16/CCITT-FALSE over everything before it; catches typos without the seed |
 
-The body is 284 bits for the MIFARE size (248 bits for fields) and 1,468 bits for the sticker size (1,432 for fields). The token length tells the two apart.
+The body is 284 bits for the MIFARE size (248 bits for field set + values) and 1,396 bits for the sticker size (1,360). The token length tells the two apart.
 
-**Keys:** PBKDF2-SHA256 (600,000 rounds) of the seed, with `aegis-crypto-forge/v4/` + key index as salt, split with HKDF into a signing key and an encryption key.
+**Keys:** PBKDF2-SHA256 (600,000 rounds) of the seed, with `aegis-crypto-forge/v5/` + key index as salt, split with HKDF into a signing key and an encryption key.
 **Encryption:** the body is XORed with a keystream of HMAC-SHA256(encryption key, seal ‖ counter). The seal doubles as the per-token randomizer, so no separate salt is stored. As a result, identical data forged in the same second gives an identical token.
 
 ### Fields
 
-Each field is a code followed by a value. Codes 0–14 cost 4 bits; the rest cost 8 bits (an escape value of 15 plus 4 more bits). A token holds up to 15 fields.
+A token holds up to 15 of the 23 fields below. **Which** fields are present is stored as one number: the position of that combination among all combinations of *n* out of 23 (the combinatorial number system), taking ⌈log2 C(23, *n*)⌉ bits: 0 bits for no fields, 5 for 1, 14 for 4, 19 for 8, at most 21. The values follow in code order, so a token always shows its fields in this order, whatever order they were added in.
 
 | Code | Field | Type | | Code | Field | Type |
 |---|---|---|---|---|---|---|
@@ -100,16 +100,20 @@ Each field is a code followed by a value. Codes 0–14 cost 4 bits; the rest cos
 
 | Type | Encoding | Range | Cost |
 |---|---|---|---|
-| Number | 5-bit length *n*, then *n* bits of value+1 without its leading 1 | 0 – 4,294,967,294 | 5–36 bits (101 → 11) |
-| Whole number (+/-) | Zigzag (0, −1, 1, −2, …) then Number | ±2,147,483,647 | 5–36 bits |
-| Amount | Cents, zigzag, then Number; shown Dutch style (`-1.234,50`) | ±21.474.836,47 | 5–36 bits |
-| Date | Days since 01-01-2025 | up to 07-06-2204 | 16 bits |
-| Text | 5-bit length, then 3 chars per 16 bits (a leftover 2 chars → 11 bits, 1 char → 6) from ` A–Z 0–9 . - /` | up to 31 chars | 5–171 bits |
+| Number | 2-bit size class, then 4, 8, 16 or 32 bits of the value minus the class start (0, 16, 272, 65,808) | 0 – 4,294,967,294 | 6 bits up to 15, 10 up to 271, 18 up to 65,807, else 34 |
+| Whole number (+/-) | Zigzag (0, −1, 1, −2, …) then Number | ±2,147,483,647 | 6–34 bits |
+| Amount | Cents, zigzag, then Number; shown Dutch style (`-1.234,50`) | ±21.474.836,47 | 6–34 bits |
+| Date | 1 flag bit, then 12 bits of days relative to the forge day (256 days before to 3,839 after, about 10.5 years), or 16 bits of days since 01-01-2025 | 01-01-2025 – 07-06-2204 | 13 bits, otherwise 17 |
+| Text | 2-bit mode, 5-bit length, then all characters as one base-*b* number. The mode is the cheapest alphabet that covers the text: digits (` 0–9 . - /`, *b* = 14), hex (`0–9 A–F`, 16), letters (` A–Z`, 27) or everything (` A–Z 0–9 . - /`, 40) | up to 31 chars | 7 + ⌈*len* × log2 *b*⌉ bits (max 172) |
 | Flag | Nothing: being present means "yes" | – | 0 bits |
 
-**Adding fields:** add new fields to the **end** of `FIELDS` in `index.html`. Never reorder or remove entries; a field's position is its code, so changing it would make existing tokens decode wrongly.
+Example costs: `101` → 10 bits, `1.0` → 19, `20261231` → 38, `JAN DE VRIES` → 65, `AB-2026-0042` → 71. The page's four default fields use 55 of 248 bits.
+
+**Adding fields:** add new fields to the **end** of `FIELDS` in `index.html`, never reorder or remove entries, and give the new catalogue size a new format marker in `MARKER_CATALOGUE` (keep the old entry). The field-set number depends on the catalogue size, so the marker tells the verifier which size a token was made with; the page refuses to load if the size and the marker disagree.
 
 ### Older tokens
+
+v4 tokens (the previous 96/392-character format) are refused as unsupported; only test tokens were ever made in it.
 
 44-character tokens from the original version of the page (format v2) can still be **verified**, and are marked as legacy. They can no longer be made. Their protection is much weaker: the seed is used without stretching, the signature is only 24 bits and the scrambling repeats. Reissue them in the current format.
 
@@ -118,11 +122,19 @@ Each field is a code followed by a value. Codes 0–14 cost 4 bits; the rest cos
 - **The seed is the only real protection.** Use a long, random seed. Each guess costs an attacker 600,000 rounds of key stretching, but a short or common seed can still be guessed from a single token.
 - **MIFARE Classic keys don't protect the data.** The card's built-in encryption (Crypto1) is broken, and phone-formatted cards use public keys anyway. Anyone can read, wipe or overwrite a sector. They can't forge a valid token, but they can erase one or copy a valid token from another card.
 - **Tokens can be copied by design.** They are deliberately not tied to a card or its ID, so the same token verifies wherever it is read: chip, QR code or sticker.
-- **Test seed:** `aegis-test-seed-2026` (index `TEST01`) is published here and was used for the test token in sector 15 of the test card. Never use it for real cards.
+- **Test seed:** `aegis-test-seed-2026` (index `TEST01`) is published here and used for the test token below. Never use it for real cards.
+
+Test token (v5, MIFARE size; Internal ID 101, Version 1.0, Project Type 10, Location 1, Expiry Date 31-12-2027, Name / Label TEST CARD), as the three blocks of sector 15:
+
+```
+565F644427015E623576E846A7303AD8
+5CD59D646301403F6D6A004727625E94
+1DA684A30DA2EE33D1A34A667FF37CF4
+```
 
 ## Tests
 
-`tests/e2e.js` runs the page in headless Chromium. It covers both card types, every field type at its limits, 3,000 random encode/decode round trips, tampered and mistyped tokens, the legacy format, the custom menus, and the layout on phone and desktop widths.
+`tests/e2e.js` runs the page in headless Chromium. It covers both card types, every field type at its limits, 4,000 random encode/decode round trips (checking that the meter's bit counts match what is written), tampered and mistyped tokens, the legacy format, the custom menus, and the layout on phone and desktop widths.
 
 ```bash
 npm install --no-save playwright && npx playwright install chromium

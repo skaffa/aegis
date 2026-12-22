@@ -188,7 +188,7 @@
     <section id="verSection">
         <h2 style="font-size: 1.2rem;">TOKEN VERIFICATION</h2>
         <div class="input-group">
-            <label class="label" for="verInput">Hex Token String (96 or 392 Chars)</label>
+            <label class="label" for="verInput">Hex Token String (96 or 374 Chars)</label>
             <textarea id="verInput" rows="3" placeholder="Paste token (spaces and line breaks are ignored)..." autocomplete="off" spellcheck="false" autocapitalize="characters"></textarea>
         </div>
         <div class="input-group">
@@ -203,15 +203,15 @@
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
     <dialog id="helpDialog" aria-labelledby="helpTitle">
-        <h3 id="helpTitle">System Architecture v4</h3>
-        <p><strong>Token:</strong> Pick the card type. <em>MIFARE Classic sector:</em> 96 hex characters (48 bytes), written as raw bytes to one sector. <em>NFC sticker (NTAG215):</em> 392 hex characters (196 bytes), written as an NDEF Text record; big enough for any combination of fields. The same hex goes in the QR code and on the printed sticker. Everything needed to verify is in the token itself.</p>
+        <h3 id="helpTitle">System Architecture v5</h3>
+        <p><strong>Token:</strong> Pick the card type. <em>MIFARE Classic sector:</em> 96 hex characters (48 bytes), written as raw bytes to one sector. <em>NFC sticker (NTAG215):</em> 374 hex characters (187 bytes), written as an NDEF Text record; big enough for any combination of fields. The same hex goes in the QR code and on the printed sticker. Everything needed to verify is in the token itself.</p>
         <p><strong>Master Seed:</strong> The private password. Before use it is stretched with PBKDF2-SHA256 (600,000 rounds), so guessing it from a captured token is slow. A long, random seed is still the real protection.</p>
         <p><strong>Key Index:</strong> A 6-character identifier (randomizer excludes 0, 1, I, L, O). Readable without the seed, so you know which master key a token belongs to, but masked differently in every token. It is part of the seal: changing it breaks verification.</p>
-        <p><strong>Data Fields:</strong> Pick up to 15 fields; 248 bits are available on a MIFARE Classic sector, 1,432 on a sticker. Each field costs a 4-bit code (the first 15 fields in the list) or an 8-bit code (the rest), plus its value:
-            <br>- <strong>Number:</strong> sizes itself; 5 bits plus the value's own length (0 to 4,294,967,294).
+        <p><strong>Data Fields:</strong> Pick up to 15 fields; 248 bits are available on a MIFARE Classic sector, 1,360 on a sticker. Which fields are present is stored as one combined number (at most 21 bits), so fields always appear in list order. Each value is stored as compactly as its type allows:
+            <br>- <strong>Number:</strong> 6 bits up to 15, 10 bits up to 271, 18 bits up to 65,807, 34 bits beyond (max 4,294,967,294).
             <br>- <strong>Whole number (+/-) and Amount:</strong> the same, with a sign; Amount keeps 2 decimals.
-            <br>- <strong>Date:</strong> 16 bits (01-01-2025 to 2204).
-            <br>- <strong>Text:</strong> up to 31 chars of A-Z, 0-9, space, dot, dash, slash; 3 chars per 16 bits.
+            <br>- <strong>Date:</strong> 13 bits within 256 days before to about 10 years after the forge date, otherwise 17 bits (01-01-2025 to 2204).
+            <br>- <strong>Text:</strong> up to 31 chars of A-Z, 0-9, space, dot, dash, slash. Picks the cheapest of four modes: digits (3.8 bits per char), hex 0-9 A-F (4), letters (4.8) or everything (5.3).
             <br>- <strong>Flag:</strong> no value bits; present means yes.
         </p>
         <p><strong>Security Engine:</strong>
@@ -227,28 +227,36 @@
 'use strict';
 
 /* =====================================================================
- * TOKEN FORMAT v4. Two sizes, identical layout; only the field space differs
+ * TOKEN FORMAT v5. Two sizes, identical layout; only the field space differs
  * and the hex length tells them apart:
  *   classic  96 hex =  48 bytes: one MIFARE Classic sector of raw data
- *   sticker 392 hex = 196 bytes: NDEF Text record on an NTAG215 sticker; sized so
- *                     every possible field combination fits (1430 bits max)
- * The numbers below are for the classic size (sticker: body 1468, fields 1432).
+ *   sticker 374 hex = 187 bytes: NDEF Text record on an NTAG215 sticker; sized so
+ *                     the largest possible field combination fits (1357 bits)
+ * The numbers below are for the classic size (sticker: body 1396, fields 1360).
  *
  *  bits  field
- *     4  format marker      0100 = v4
+ *     4  format marker      0101 = v5
  *    32  key index          6 chars A-Z0-9 packed base-36, XOR a public mask
  *                           derived from the seal (readable without the seed)
  *   284  encrypted body:
  *          32  timestamp    unix seconds (valid until 2106)
- *           4  field count  0-15
- *         248  fields       [code][value]..., then zero padding
- *    48  seal               HMAC-SHA256(macKey, 0x04 | index | body), truncated
- *    16  CRC-16             CCITT-FALSE over the 46 bytes before it
+ *           4  field count  n = 0-15
+ *           k  field set    which n of the 23 catalogue fields are present, as one
+ *                           combination number (k = ceil(log2(C(23, n))), max 21)
+ *          ..  values       one per present field, in catalogue order
+ *          ..  zero padding (248 bits for field set + values)
+ *    48  seal               HMAC-SHA256(macKey, 0x05 | index | body), truncated
+ *    16  CRC-16             CCITT-FALSE over everything before it
  *
- * Field code: 4 bits for catalogue entries 0-14; 15 = escape + 4 more bits
- * for entries 15-30. Value encodings depend on the field's type (TYPES).
+ * Value encodings (TYPES):
+ *   number  2-bit size class + 4/8/16/32 bits (0-15 | 16-271 | 272-65807 | more)
+ *   signed  zigzag, then number          date  1 flag + 12 bits relative to the
+ *   amount  cents, zigzag, then number         forge day (-256..+3839), or 1 + 16
+ *   text    2-bit mode + 5-bit length + base-b packed chars; mode = cheapest of
+ *           numeric (14 symbols), hex (16), letters (27), full (40)
+ *   flag    0 bits (present = yes)
  *
- * Keys: PBKDF2-SHA256(seed, "aegis-crypto-forge/v4/" + index, 600k rounds),
+ * Keys: PBKDF2-SHA256(seed, "aegis-crypto-forge/v5/" + index, 600k rounds),
  * split with HKDF into a MAC key and an encryption key.
  * Encryption: body XOR HMAC-SHA256(encKey, seal | n) keystream. The seal
  * doubles as the per-token randomizer (synthetic IV), so no salt is needed.
@@ -258,26 +266,29 @@ const ENCODER = new TextEncoder();
 const DECODER = new TextDecoder();
 const $ = id => document.getElementById(id);
 
-const V4 = {
-    MARKER: 4, MARKER_BITS: 4, INDEX_BITS: 32, TIME_BITS: 32, COUNT_BITS: 4,
+const FMT = {
+    MARKER: 5, MARKER_BITS: 4, INDEX_BITS: 32, TIME_BITS: 32, COUNT_BITS: 4,
     SEAL_BITS: 48, CRC_BITS: 16,
     MAX_FIELDS: 15,
     KDF_ITERATIONS: 600000,
-    KDF_SALT_PREFIX: 'aegis-crypto-forge/v4/'
+    KDF_SALT_PREFIX: 'aegis-crypto-forge/v5/'
 };
+// Catalogue size per format marker. The field-set number depends on it, so adding
+// fields means a new marker; keep the old entries so older tokens still decode.
+const MARKER_CATALOGUE = { 5: 23 };
 function makeProfile(id, name, bytes, writeHint) {
-    const bodyBits = bytes * 8 - V4.MARKER_BITS - V4.INDEX_BITS - V4.SEAL_BITS - V4.CRC_BITS;
+    const bodyBits = bytes * 8 - FMT.MARKER_BITS - FMT.INDEX_BITS - FMT.SEAL_BITS - FMT.CRC_BITS;
     return {
         id, name, bytes, writeHint,
         hexLen: bytes * 2, preCrcBytes: bytes - 2,
         bodyBits, bodyBytes: Math.ceil(bodyBits / 8),
-        fieldBits: bodyBits - V4.TIME_BITS - V4.COUNT_BITS
+        fieldBits: bodyBits - FMT.TIME_BITS - FMT.COUNT_BITS
     };
 }
 const PROFILES = [
     makeProfile('classic', 'MIFARE Classic sector', 48,
         'Write as raw bytes to the 3 data blocks of one sector (32 hex chars per block).'),
-    makeProfile('sticker', 'NFC sticker (NTAG215)', 196,
+    makeProfile('sticker', 'NFC sticker (NTAG215)', 187,
         'Write as an NDEF Text record: paste the hex as the text.')
 ];
 const profileByHexLen = len => PROFILES.find(p => p.hexLen === len) || null;
@@ -350,39 +361,61 @@ function calcCRC16(bytes) {         // CRC-16/CCITT-FALSE: poly 0x1021, init 0xF
 
 /* ---------------- Value encodings ---------------- */
 
-// Self-sizing unsigned number: 5-bit length n, then n bits of (v + 1) without its leading 1.
+// Number: 2-bit size class, then 4/8/16/32 bits of (v - class base).
+const NUM_CLASSES = [{ bits: 4, base: 0n }, { bits: 8, base: 16n }, { bits: 16, base: 272n }, { bits: 32, base: 65808n }];
+const numClass = v => NUM_CLASSES.findIndex(c => v - c.base < (1n << BigInt(c.bits)));
 function writeUint(w, v) {
-    const vp = v + 1n;
-    const n = bitLength(vp) - 1;
-    w.write(n, 5).write(vp - (1n << BigInt(n)), n);
+    const k = numClass(v);
+    w.write(k, 2).write(v - NUM_CLASSES[k].base, NUM_CLASSES[k].bits);
 }
 function readUint(r) {
-    const n = Number(r.read(5));
-    return ((1n << BigInt(n)) | r.read(n)) - 1n;
+    const c = NUM_CLASSES[Number(r.read(2))];
+    return c.base + r.read(c.bits);
 }
-const uintBits = v => 5 + bitLength(v + 1n) - 1;
+const uintBits = v => 2 + NUM_CLASSES[numClass(v)].bits;
 const zigzag = v => v >= 0n ? v * 2n : -v * 2n - 1n;
 const unzigzag = z => (z & 1n) ? -(z + 1n) / 2n : z / 2n;
 
-function textBits(len) { return 5 + Math.floor(len / 3) * 16 + [0, 6, 11][len % 3]; }
+// Text: 2-bit mode, 5-bit length, then the characters as one base-b number.
+// The cheapest mode whose alphabet covers the text is used.
+const TEXT_MODES = [
+    ' 0123456789.-/',                 // numeric (14)
+    '0123456789ABCDEF',               // hex (16)
+    ' ABCDEFGHIJKLMNOPQRSTUVWXYZ',    // letters (27)
+    TEXT_ALPHABET                     // full (40)
+];
+const packedBits = (n, b) => n === 0 ? 0 : bitLength(BigInt(b) ** BigInt(n) - 1n);
+function textMode(s) {
+    let best = -1;
+    TEXT_MODES.forEach((alpha, m) => {
+        if ([...s].every(c => alpha.includes(c)) && (best < 0 || packedBits(s.length, alpha.length) < packedBits(s.length, TEXT_MODES[best].length))) best = m;
+    });
+    return best;
+}
+const textBits = s => 2 + 5 + packedBits(s.length, TEXT_MODES[textMode(s)].length);
 function writeText(w, s) {
-    w.write(s.length, 5);
-    const k = [...s].map(c => TEXT_ALPHABET.indexOf(c));
-    let i = 0;
-    for (; i + 3 <= k.length; i += 3) w.write(k[i] * 1600 + k[i + 1] * 40 + k[i + 2], 16);
-    if (k.length - i === 2) w.write(k[i] * 40 + k[i + 1], 11);
-    else if (k.length - i === 1) w.write(k[i], 6);
+    const m = textMode(s);
+    const alpha = TEXT_MODES[m];
+    const b = BigInt(alpha.length);
+    let v = 0n;
+    for (const c of s) v = v * b + BigInt(alpha.indexOf(c));
+    w.write(m, 2).write(s.length, 5).write(v, packedBits(s.length, alpha.length));
 }
 function readText(r) {
+    const alpha = TEXT_MODES[Number(r.read(2))];
     const len = Number(r.read(5));
+    let v = r.read(packedBits(len, alpha.length));
+    const b = BigInt(alpha.length);
     let s = '';
-    const take = (v, n) => { let part = ''; for (let j = 0; j < n; j++) { part = TEXT_ALPHABET[v % 40] + part; v = Math.floor(v / 40); } return part; };
-    let left = len;
-    for (; left >= 3; left -= 3) s += take(Number(r.read(16)), 3);
-    if (left === 2) s += take(Number(r.read(11)), 2);
-    else if (left === 1) s += take(Number(r.read(6)), 1);
+    for (let i = 0; i < len; i++) { s = alpha[Number(v % b)] + s; v /= b; }
     return s;
 }
+
+// Date: 1 flag + 12 bits relative to the forge day (-256..+3839), else 1 + 16 bits absolute.
+const DATE_BEFORE = 256;
+const forgeDayOf = timestamp => Math.floor((timestamp * 1000 - DATE_EPOCH) / DAY_MS);
+const dateOffset = (v, ctx) => v - ctx.forgeDay + DATE_BEFORE;
+const dateIsNear = (v, ctx) => { const o = dateOffset(v, ctx); return o >= 0 && o < 4096; };
 
 const ok = value => ({ ok: true, value });
 const err = error => ({ ok: false, error });
@@ -452,7 +485,10 @@ const TYPES = {
             const days = (t - DATE_EPOCH) / DAY_MS;
             return (days < 0 || days > 65535) ? err(`range is 01-01-2025 to ${DATE_MAX_TEXT}`) : ok(days);
         },
-        bits: () => 16, write: (w, v) => w.write(v, 16), read: r => Number(r.read(16)), format: formatDateDays
+        bits: (v, ctx) => dateIsNear(v, ctx) ? 13 : 17,
+        write: (w, v, ctx) => dateIsNear(v, ctx) ? w.write(0, 1).write(dateOffset(v, ctx), 12) : w.write(1, 1).write(v, 16),
+        read: (r, ctx) => Number(r.read(1)) ? Number(r.read(16)) : Number(r.read(12)) + ctx.forgeDay - DATE_BEFORE,
+        format: formatDateDays
     },
     text: {
         hint: 'Text, max 31', placeholder: 'A-Z 0-9 . - / space', inputMode: 'text', maxLength: TEXT_MAX,
@@ -462,7 +498,7 @@ const TYPES = {
             if (!s) return err('enter some text');
             return s.length > TEXT_MAX ? err(`maximum ${TEXT_MAX} characters`) : ok(s);
         },
-        bits: s => textBits(s.length), write: writeText, read: readText, format: s => s
+        bits: textBits, write: writeText, read: readText, format: s => s
     },
     flag: {
         hint: 'Flag (yes)',
@@ -470,8 +506,8 @@ const TYPES = {
     }
 };
 
-/* Field catalogue. Position = code: 0-14 cost 4 bits, 15-30 cost 8 bits.
- * Append new fields at the end; never reorder (that would change codes). */
+/* Field catalogue. Position = code. Append new fields at the end (and add a new
+ * marker to MARKER_CATALOGUE); never reorder or remove (that would change codes). */
 const FIELDS = [
     { name: 'Internal ID', type: 'uint' },
     { name: 'Version', type: 'text' },
@@ -497,9 +533,30 @@ const FIELDS = [
     { name: 'Date A', type: 'date' },
     { name: 'Date B', type: 'date' }
 ].map((f, code) => ({ ...f, code }));
-const codeBits = code => code < 15 ? 4 : 8;
-function writeCode(w, code) { if (code < 15) w.write(code, 4); else w.write(15, 4).write(code - 15, 4); }
-function readCode(r) { const c = Number(r.read(4)); return c < 15 ? c : 15 + Number(r.read(4)); }
+if (MARKER_CATALOGUE[FMT.MARKER] !== FIELDS.length) throw new Error('Catalogue size changed: add a new format marker');
+
+// Which fields are present, as one number (combinatorial number system):
+// rank = sum of C(code_i, i) over the present codes in ascending order.
+function binom(n, k) {
+    if (k < 0 || k > n) return 0;
+    let r = 1;
+    for (let i = 1; i <= k; i++) r = r * (n - k + i) / i;
+    return Math.round(r);
+}
+const setBits = (n, size) => n === 0 ? 0 : bitLength(BigInt(binom(size, n) - 1));
+const setRank = codes => codes.reduce((sum, c, i) => sum + binom(c, i + 1), 0);
+function setUnrank(rank, n, size) {
+    const codes = [];
+    for (let k = n; k >= 1; k--) {
+        let c = k - 1;
+        while (c + 1 < size && binom(c + 1, k) <= rank) c++;
+        codes.unshift(c);
+        rank -= binom(c, k);
+    }
+    return codes;
+}
+const fieldsBits = (entries, ctx) =>
+    setBits(entries.length, FIELDS.length) + entries.reduce((sum, e) => sum + TYPES[e.field.type].bits(e.value, ctx), 0);
 
 /* ---------------- Index packing ---------------- */
 
@@ -515,28 +572,28 @@ function unpackIndex(v) {
     return s;
 }
 
-/* ---------------- v4 crypto ---------------- */
+/* ---------------- v5 crypto ---------------- */
 
 async function deriveKeys(seed, index) {
     const password = await crypto.subtle.importKey('raw', ENCODER.encode(seed.normalize('NFC')), 'PBKDF2', false, ['deriveBits']);
     const master = await crypto.subtle.deriveBits(
-        { name: 'PBKDF2', hash: 'SHA-256', salt: ENCODER.encode(V4.KDF_SALT_PREFIX + index), iterations: V4.KDF_ITERATIONS },
+        { name: 'PBKDF2', hash: 'SHA-256', salt: ENCODER.encode(FMT.KDF_SALT_PREFIX + index), iterations: FMT.KDF_ITERATIONS },
         password, 256);
     const hkdf = await crypto.subtle.importKey('raw', master, 'HKDF', false, ['deriveKey']);
     const subKey = info => crypto.subtle.deriveKey(
         { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: ENCODER.encode(info) },
         hkdf, { name: 'HMAC', hash: 'SHA-256', length: 256 }, false, ['sign']);
-    return { mac: await subKey('aegis/v4/mac'), enc: await subKey('aegis/v4/enc') };
+    return { mac: await subKey('aegis/v5/mac'), enc: await subKey('aegis/v5/enc') };
 }
 
 async function computeSeal(macKey, indexVal, body, profile) {
-    const msg = concatBytes([V4.MARKER], bigToBytes(indexVal, 4), bigToBytes(body, profile.bodyBytes));
+    const msg = concatBytes([FMT.MARKER], bigToBytes(indexVal, 4), bigToBytes(body, profile.bodyBytes));
     const sig = new Uint8Array(await crypto.subtle.sign('HMAC', macKey, msg));
-    return bytesToBig(sig.slice(0, V4.SEAL_BITS / 8));
+    return bytesToBig(sig.slice(0, FMT.SEAL_BITS / 8));
 }
 
 async function bodyKeystream(encKey, seal, profile) {
-    const sealBytes = bigToBytes(seal, V4.SEAL_BITS / 8);
+    const sealBytes = bigToBytes(seal, FMT.SEAL_BITS / 8);
     const blocks = Math.ceil(profile.bodyBits / 256);                        // 256 bits per HMAC block
     const parts = [];
     for (let n = 1; n <= blocks; n++) parts.push(new Uint8Array(await crypto.subtle.sign('HMAC', encKey, concatBytes(sealBytes, [n]))));
@@ -545,32 +602,34 @@ async function bodyKeystream(encKey, seal, profile) {
 
 // Public (seedless) mask so the index differs per token but stays readable.
 async function indexMask(seal) {
-    const h = new Uint8Array(await crypto.subtle.digest('SHA-256', concatBytes(ENCODER.encode('aegis/v4/index'), bigToBytes(seal, V4.SEAL_BITS / 8))));
+    const h = new Uint8Array(await crypto.subtle.digest('SHA-256', concatBytes(ENCODER.encode('aegis/v5/index'), bigToBytes(seal, FMT.SEAL_BITS / 8))));
     return bytesToBig(h.slice(0, 4));
 }
 
 function encodeFields(timestamp, entries, profile) {
-    const w = new BitWriter().write(timestamp, V4.TIME_BITS).write(entries.length, V4.COUNT_BITS);
-    for (const { field, value } of entries) {
-        writeCode(w, field.code);
-        TYPES[field.type].write(w, value);
-    }
-    const used = w.bits - V4.TIME_BITS - V4.COUNT_BITS;
+    entries = [...entries].sort((a, b) => a.field.code - b.field.code);
+    const ctx = { forgeDay: forgeDayOf(timestamp) };
+    const w = new BitWriter().write(timestamp, FMT.TIME_BITS).write(entries.length, FMT.COUNT_BITS);
+    w.write(setRank(entries.map(e => e.field.code)), setBits(entries.length, FIELDS.length));
+    for (const { field, value } of entries) TYPES[field.type].write(w, value, ctx);
+    const used = w.bits - FMT.TIME_BITS - FMT.COUNT_BITS;
     if (used > profile.fieldBits) throw new RangeError('Fields do not fit');
     w.write(0, profile.bodyBits - w.bits);                                       // zero padding
     return w.value;
 }
 
-function decodeFields(body, profile) {
+function decodeFields(body, profile, marker = FMT.MARKER) {
+    const size = MARKER_CATALOGUE[marker];
     const r = new BitReader(body, profile.bodyBits);
-    const timestamp = Number(r.read(V4.TIME_BITS));
-    const count = Number(r.read(V4.COUNT_BITS));
-    const fields = [];
-    for (let i = 0; i < count; i++) {
-        const field = FIELDS[readCode(r)];
-        if (!field) throw new Error('Unknown field code');
-        fields.push({ field, value: TYPES[field.type].read(r) });
-    }
+    const timestamp = Number(r.read(FMT.TIME_BITS));
+    const ctx = { forgeDay: forgeDayOf(timestamp) };
+    const count = Number(r.read(FMT.COUNT_BITS));
+    const rank = Number(r.read(setBits(count, size)));
+    if (count > size || rank >= binom(size, count)) throw new Error('Invalid field set');
+    const fields = setUnrank(rank, count, size).map(code => {
+        const field = FIELDS[code];
+        return { field, value: TYPES[field.type].read(r, ctx) };
+    });
     return { timestamp, fields };
 }
 
@@ -582,8 +641,8 @@ async function buildToken({ seed, index, timestamp, entries, profile }) {
     const ciphertext = body ^ await bodyKeystream(keys.enc, seal, profile);
     const maskedIndex = indexVal ^ await indexMask(seal);
     const w = new BitWriter()
-        .write(V4.MARKER, V4.MARKER_BITS).write(maskedIndex, V4.INDEX_BITS)
-        .write(ciphertext, profile.bodyBits).write(seal, V4.SEAL_BITS);
+        .write(FMT.MARKER, FMT.MARKER_BITS).write(maskedIndex, FMT.INDEX_BITS)
+        .write(ciphertext, profile.bodyBits).write(seal, FMT.SEAL_BITS);
     const bytes = new Uint8Array(profile.bytes);
     bytes.set(bigToBytes(w.value, profile.preCrcBytes));
     const crc = calcCRC16(bytes.subarray(0, profile.preCrcBytes));
@@ -598,10 +657,10 @@ async function parseToken(bytes, profile) {
     const crc = calcCRC16(bytes.subarray(0, profile.preCrcBytes));
     if (crc !== ((bytes[n - 2] << 8) | bytes[n - 1])) return { crcOk: false };
     const r = new BitReader(bytesToBig(bytes.subarray(0, profile.preCrcBytes)), profile.preCrcBytes * 8);
-    const marker = Number(r.read(V4.MARKER_BITS));
-    const maskedIndex = r.read(V4.INDEX_BITS);
+    const marker = Number(r.read(FMT.MARKER_BITS));
+    const maskedIndex = r.read(FMT.INDEX_BITS);
     const ciphertext = r.read(profile.bodyBits);
-    const seal = r.read(V4.SEAL_BITS);
+    const seal = r.read(FMT.SEAL_BITS);
     const indexVal = maskedIndex ^ await indexMask(seal);
     return { crcOk: true, profile, marker, indexVal, index: unpackIndex(indexVal), ciphertext, seal };
 }
@@ -610,7 +669,7 @@ async function verifyToken(parsed, seed) {
     const keys = await deriveKeys(seed, parsed.index);
     const body = parsed.ciphertext ^ await bodyKeystream(keys.enc, parsed.seal, parsed.profile);
     if (await computeSeal(keys.mac, parsed.indexVal, body, parsed.profile) !== parsed.seal) return null;
-    return decodeFields(body, parsed.profile);
+    return decodeFields(body, parsed.profile, parsed.marker);
 }
 
 /* ---------------- Legacy v2 (44 chars, verification only) ----------------
@@ -737,15 +796,18 @@ let rowSeq = 0;
 function rowParse(r) {
     return TYPES[r.field.type].parse(r.input ? r.input.value : '');
 }
-function rowBits(r) {
+const nowCtx = () => ({ forgeDay: forgeDayOf(Math.floor(Date.now() / 1000)) });
+function rowBits(r, ctx) {
     const p = rowParse(r);
-    return p.ok ? codeBits(r.field.code) + TYPES[r.field.type].bits(p.value) : null;
+    return p.ok ? TYPES[r.field.type].bits(p.value, ctx) : null;
 }
 
 function updateMeter() {
-    let used = 0;
+    const ctx = nowCtx();
+    const listBits = setBits(rows.length, FIELDS.length);
+    let used = listBits;
     for (const r of rows) {
-        const b = rowBits(r);
+        const b = rowBits(r, ctx);
         r.bitsEl.textContent = b === null ? '— bits' : `${b} bits`;
         if (b !== null) used += b;
     }
@@ -753,8 +815,8 @@ function updateMeter() {
     const over = used > max;
     $('meter').classList.toggle('over', over);
     $('meterFill').style.width = Math.min(100, used / max * 100) + '%';
-    $('meterText').textContent = `${used} / ${max} bits` + (over ? ' (too much)' : '');
-    $('addFieldBtn').disabled = rows.length >= V4.MAX_FIELDS || rows.length >= FIELDS.length;
+    $('meterText').textContent = `${used} / ${max} bits` + (over ? ' (too much)' : '') + (rows.length ? ` · field list ${listBits}` : '');
+    $('addFieldBtn').disabled = rows.length >= FMT.MAX_FIELDS || rows.length >= FIELDS.length;
     if (!rows.length && !$('fieldList').querySelector('.fields-empty')) {
         $('fieldList').append(el('div', 'No fields. The token will only carry its forge time.', 'fields-empty'));
     } else if (rows.length) {
@@ -767,7 +829,7 @@ function addFieldRow(field, value = '', focus = false) {
     const id = 'field-' + (++rowSeq);
     const row = el('div', undefined, 'field-row');
     const name = el(type.filter ? 'label' : 'div', field.name, 'field-name');
-    name.append(el('small', `${type.hint} · ${codeBits(field.code)}-bit code`));
+    name.append(el('small', type.hint));
     let input = null;
     let valueEl;
     if (type.filter) {
@@ -797,8 +859,10 @@ function addFieldRow(field, value = '', focus = false) {
         updateMeter();
         $('addFieldBtn').focus();
     });
-    rows.push(entry);
-    $('fieldList').append(row);
+    // Keep rows in catalogue order: that is the order the token stores and shows them in.
+    const next = rows.find(r => r.field.code > field.code);
+    rows.splice(next ? rows.indexOf(next) : rows.length, 0, entry);
+    $('fieldList').insertBefore(row, next ? next.row : null);
     updateMeter();
     if (focus) (input || remove).focus();
 }
@@ -813,7 +877,7 @@ function openMenu() {
         const item = el('button');
         item.type = 'button';
         item.setAttribute('role', 'menuitem');
-        item.append(el('span', f.name), el('span', `${TYPES[f.type].hint} · ${codeBits(f.code)}-bit`, 'hint'));
+        item.append(el('span', f.name), el('span', TYPES[f.type].hint, 'hint'));
         item.addEventListener('click', () => { closeMenu(false); addFieldRow(f, '', true); });
         return item;
     }));
@@ -877,14 +941,14 @@ async function generate() {
     if (!/^[A-Z0-9]{6}$/.test(index)) problems.push([idxInput, 'Key index must be exactly 6 characters.']);
 
     const entries = [];
-    let used = 0;
     for (const r of rows) {
         if (r.input) markField(r.input, false);
         const p = rowParse(r);
         if (!p.ok) { problems.push([r.input, `${r.field.name}: ${p.error}.`]); continue; }
         entries.push({ field: r.field, value: p.value });
-        used += codeBits(r.field.code) + TYPES[r.field.type].bits(p.value);
     }
+    const timestamp = Math.floor(Date.now() / 1000);
+    const used = fieldsBits(entries, { forgeDay: forgeDayOf(timestamp) });
     const profile = activeProfile;
     if (used > profile.fieldBits) problems.push([null, `Fields use ${used} of ${profile.fieldBits} bits. Remove or shorten a field, or pick a larger card type.`]);
 
@@ -897,7 +961,7 @@ async function generate() {
 
     await withBusy($('genBtn'), 'Forging…', async () => {
         try {
-            showToken(await buildToken({ seed, index, timestamp: Math.floor(Date.now() / 1000), entries, profile }), profile);
+            showToken(await buildToken({ seed, index, timestamp, entries, profile }), profile);
         } catch (e) {
             console.error(e);
             showGenError('GENERATION ERROR');
@@ -941,7 +1005,7 @@ async function detectIndexText(hex) {
     const profile = profileByHexLen(hex.length);
     if (!profile) return 'NONE';
     const parsed = await parseToken(hexToBytes(hex), profile);
-    return parsed.crcOk && parsed.marker === V4.MARKER && parsed.index ? parsed.index : 'NONE';
+    return parsed.crcOk && MARKER_CATALOGUE[parsed.marker] && parsed.index ? parsed.index : 'NONE';
 }
 
 async function verify() {
@@ -965,7 +1029,7 @@ async function verify() {
     } else {
         parsed = await parseToken(bytes, profile);
         if (!parsed.crcOk) return showMessage(out, '❌ CRC CHECK FAILED (Typo or Corruption Detected)');
-        if (parsed.marker !== V4.MARKER) return showMessage(out, '❌ UNSUPPORTED TOKEN FORMAT');
+        if (!MARKER_CATALOGUE[parsed.marker]) return showMessage(out, `❌ UNSUPPORTED TOKEN FORMAT (v${parsed.marker})`);
         if (!parsed.index) return showMessage(out, '❌ FAILED: Invalid key index in token.');
     }
 
