@@ -532,11 +532,15 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   const meter = async () => (await p.innerText('#meterText')).trim();          // figure spaces pad the used figure to the width of the room
   const meterUsed = async () => parseFloat(await meter());
 
-  // Encode / Decode tabs
-  const visible = () => p.evaluate(() => ['genSection', 'verSection'].filter(id => !document.getElementById(id).hidden).join());
+  // Encode / Batch / Decode tabs (Batch is the Encode form with the batch panel in place of the card)
+  const visible = () => p.evaluate(() => ['genSection', 'verSection'].filter(id => !document.getElementById(id).hidden).join()
+    + (document.getElementById('genSection').classList.contains('batch-mode') ? '+batch' : ''));
   check('starts in Encode view, Decode hidden', await visible() === 'genSection');
   await p.click('#tabDecode');
   check('Decode tab shows only the verifier', await visible() === 'verSection' && await p.evaluate(() => location.hash) === '#decode');
+  await p.keyboard.press('ArrowLeft');
+  check('arrow key goes to the Batch tab and moves focus', await visible() === 'genSection+batch' && await p.evaluate(() => [document.activeElement.id, location.hash].join()) === 'tabBatch,#batch'
+    && await p.$eval('#batchPanel', x => getComputedStyle(x).display !== 'none') && await p.$eval('#tokenCard', x => !x.offsetParent));
   await p.keyboard.press('ArrowLeft');
   check('arrow key switches tabs and moves focus', await visible() === 'genSection' && await p.evaluate(() => document.activeElement.id) === 'tabEncode');
   await p.click('#tabDecode'); await p.reload();
@@ -868,7 +872,8 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   // validation + overflow; a complete value that is not allowed says why while typing
   const expMsg = p.locator('.field-row:has(label:has-text("Expiry Date")) .field-msg'), expIn = inputOf('Expiry Date');
   await expIn.fill(''); await expIn.pressSequentially('3102203');
-  check('an unfinished date says nothing yet', (await expMsg.textContent()) === '' && !(await expIn.getAttribute('aria-invalid')), await expMsg.textContent());
+  check('an unfinished date shows no error, only what the field is for', (await expMsg.textContent()) === 'Last valid day of this token' && (await expMsg.getAttribute('data-kind')) === 'info'
+    && !(await expIn.getAttribute('aria-invalid')), await expMsg.textContent());
   const rowTops = () => p.$$eval('.field-row', rs => rs.map(r => r.getBoundingClientRect().top).join()), tops = await rowTops();
   await expIn.press('1');
   check('an impossible date says why while typing', (await expMsg.textContent()) === 'Not a real date.' && (await expIn.getAttribute('aria-invalid')) === 'true'
@@ -879,7 +884,8 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   await expIn.fill('15-03-1990');
   check('a date out of range says why while typing', (await expMsg.textContent()) === 'Range is 01-01-2025 to 07-06-2204.', await expMsg.textContent());
   await expIn.fill('31-12-2030');
-  check('a valid date clears the message', (await expMsg.textContent()) === '' && !(await expIn.getAttribute('aria-invalid')) && !(await expIn.getAttribute('aria-describedby')));
+  check('a valid date clears the error and says when the token stops being valid', /^Last valid day of this token: in \d+ years$/.test(await expMsg.textContent())
+    && (await expMsg.getAttribute('data-kind')) === 'info' && !(await expIn.getAttribute('aria-invalid')), await expMsg.textContent());
   await inputOf('Internal ID').fill('4294967295');
   check('a number past its maximum says why while typing', (await p.locator('.field-row:has(label:has-text("Internal ID")) .field-msg').textContent()) === 'Maximum is 4294967294.');
   await inputOf('Internal ID').fill('101');
@@ -943,7 +949,7 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   check('mobile: the bit counts fit their column', await p.$$eval('.field-bits', xs => xs.every(x => x.scrollWidth <= x.clientWidth)), await p.$$eval('.field-bits', xs => xs.map(x => x.textContent).join()));
   await p.setViewportSize({ width: 320, height: 640 });
   check('small phone: no horizontal overflow', await p.evaluate(() => document.documentElement.scrollWidth <= 320));
-  check('small phone: Stealth, Copy and Forge stay on one row; Copy shrinks to its icon and keeps its name', await p.$$eval('.actions > button', bs => new Set(bs.map(b => Math.round(b.getBoundingClientRect().top))).size === 1) &&
+  check('small phone: Stealth, Copy and Forge stay on one row; Copy shrinks to its icon and keeps its name', await p.$$eval('.out .actions > button', bs => new Set(bs.map(b => Math.round(b.getBoundingClientRect().top))).size === 1) &&
     await p.$eval('#copyBtn', b => b.getBoundingClientRect().width) < 40 && await p.getByRole('button', { name: 'Copy', exact: true }).isVisible());
   {   // every choice keeps some padding around its text, on any width (Advanced open)
     if (await p.$eval('#advPanel', x => x.hidden)) await p.click('#advBtn');
@@ -959,6 +965,191 @@ const oneLine = s => s.replace(/\n/g, ' | ');
       if (c.length) bad.push(`${w}: ${c.join(', ')}`);
     }
     check('no choice runs out of room, from 1280 to 320 px wide', bad.length === 0, bad.join(' | '));
+  }
+  // ---------------- QR codes, Expiry Date, seed strength, setups, batch ----------------
+  await p.setViewportSize({ width: 1280, height: 800 });
+  await p.goto('about:blank'); await p.goto(PAGE);
+  await p.waitForFunction(() => document.querySelectorAll('.field-row').length === 4);
+  {   // QR encoder: the same symbols as an independent encoder (python-qrcode 8.3.1, level M, its own mask choice)
+    const qr = await p.evaluate(async hexes => {
+      const sha = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, '0')).join('');
+      const res = [];
+      for (const hex of hexes) { const q = qrEncode(hex); res.push([q.version, q.size, await sha(Array.from(q.modules, m => m ? 1 : 0).join(''))]); }
+      return res;
+    }, [V7_VECTOR.classic, V7_VECTOR.sticker]);
+    check('QR codes match python-qrcode (MIFARE token: version 5, sticker token: version 12)', JSON.stringify(qr) === JSON.stringify([
+      [5, 37, '9cbbba4c34bff249d2a4a7b859b756385b873a781c10e22797ffc4f7ca35aea8'], [12, 65, '0dd1000077c4faf588aadf683ab6d4510bfa503cf83caff46c9841d08c19ee6a']]), JSON.stringify(qr));
+  }
+  {   // QR dialog, label and downloads for a sticker token; the card shows all 374 characters
+    await p.fill('#genKey', SEED);
+    await p.click('#cardType button[data-id=sticker]');
+    const tok = await forge();
+    check('the card shows every character of a 374-character token', (await p.innerText('#genOutput')).replace(/\s/g, '') === tok);
+    await p.click('#qrBtn');
+    check('QR dialog opens with the code and what it holds', await p.$eval('#qrDialog', d => d.open) && await p.$$eval('#qrBox svg path', x => x.length) === 1
+      && /^NFC sticker \(NTAG215\) · 374 chars · \d\d-\d\d-\d{4} \d\d:\d\d$/.test(await p.innerText('#qrMeta')) && await p.$eval('#qrNav', x => x.hidden), await p.innerText('#qrMeta'));
+    const [svg] = await Promise.all([p.waitForEvent('download'), p.click('#qrSvg')]);
+    const [png] = await Promise.all([p.waitForEvent('download'), p.click('#qrPng')]);
+    check('QR downloads as SVG and PNG', svg.suggestedFilename() === `aegis-${tok.slice(0, 8)}.svg` && png.suggestedFilename() === `aegis-${tok.slice(0, 8)}.png`, svg.suggestedFilename() + ' ' + png.suggestedFilename());
+    await p.evaluate(() => { window.print = () => { window.__labels = [...document.querySelectorAll('#printArea .label')].map(l => l.querySelector('.label-hex').innerText.replace(/\s/g, '')); }; });
+    await p.click('#qrPrint');
+    check('Print makes one card-sized label with the whole token beside the code', JSON.stringify(await p.evaluate(() => window.__labels)) === JSON.stringify([tok]));
+    await p.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    check('the label is gone after printing', await p.$eval('#printArea', a => a.children.length === 0));
+    await p.keyboard.press('Escape');
+    check('Escape closes the QR dialog and focus returns to its button', !(await p.$eval('#qrDialog', d => d.open)) && await p.evaluate(() => document.activeElement.id) === 'qrBtn');
+    await p.click('#cardType button[data-id=classic]');
+  }
+  {   // Expiry Date and Valid From: Decode says expired, not valid yet, or valid until
+    const day = d => p.evaluate(n => formatDateDays(todayDays() + n), d);
+    const [yesterday, tomorrow, inMonth] = [await day(-1), await day(1), await day(30)];
+    await add('Expiry Date', yesterday.replace(/-/g, ''));
+    check('a past Expiry Date warns on Encode without blocking', (await p.locator('.field-row:has(label:has-text("Expiry Date")) .field-msg').textContent()) === 'This day has passed: the token decodes as expired');
+    let r = await verify(await forge(), SEED);
+    check('Decode: an expired token says so, with its last valid day', r.startsWith('Expired') && r.includes(yesterday) && r.includes('yesterday'), oneLine(r));
+    await inputOf('Expiry Date').fill(inMonth);
+    await add('Valid From', tomorrow.replace(/-/g, ''));
+    r = await verify(await forge(), SEED);
+    check('Decode: a token valid from tomorrow is not valid yet', r.startsWith('Not valid yet') && r.includes(tomorrow), oneLine(r));
+    await removeField('Valid From');
+    r = await verify(await forge(), SEED);
+    check('Decode: a valid token says until when', r.startsWith('Verified') && r.includes(`Valid until ${inMonth} (in 30 days)`), oneLine(r));
+    await removeField('Expiry Date');
+  }
+  {   // seed strength: estimate, generated passphrase, show / hide, undo
+    // zxcvbn 4.5.0 gives 1.6, 7.8 and 67.5 bits for the first three; random characters are rated by their character classes here (zxcvbn: 10 guesses a character)
+    const est = await p.evaluate(async () => { await SEED_READY; return ['password', 'qwerty123', 'correct horse battery staple', 'kX9#mQ2v!pL7@wR4zT6e'].map(s => Math.round(estimateSeed(s).bits)); });
+    check('seed estimates: common passwords very weak, four common words strong, random characters very strong', est[0] < 5 && est[1] < 12 && est[2] >= 56 && est[2] < 72 && est[3] >= 100, est.join(' '));
+    const meterText = () => p.evaluate(() => [document.getElementById('seedMeter').dataset.level, document.querySelector('#seedLevel .on')?.textContent, document.getElementById('seedBits').textContent].join('|'));
+    await p.fill('#genKey', 'password');
+    check('meter: "password" is very weak', (await meterText()).startsWith('0|Very weak|'), await meterText());
+    await p.fill('#genKey', '');
+    check('meter hidden while the seed is empty', !(await p.$eval('#seedMeter', m => m.classList.contains('on'))));
+    await p.fill('#genKey', SEED);
+    await p.click('#seedGen');
+    const phrase = await p.inputValue('#genKey');
+    const words = await p.evaluate(() => new Set(SEED_WORDS));
+    check('Generate: 7 words from the EFF short list, shown, exactly 72 bits', /^[a-z-]+(-[a-z-]+){6}$/.test(phrase) && phrase.split('-').length >= 7
+      && await p.$eval('#genKey', i => i.type) === 'text' && (await meterText()) === '4|Very strong|72 bits', phrase + ' ' + await meterText());
+    check('Generate offers Undo, as a seed was there', (await p.innerText('#toast')).includes('Undo'));
+    await p.click('#toast button');
+    check('Undo puts the seed back, hidden again', await p.inputValue('#genKey') === SEED && await p.$eval('#genKey', i => i.type) === 'password');
+    await p.click('#genKeyEye');
+    check('the eye shows the seed', await p.$eval('#genKey', i => i.type) === 'text' && await p.getAttribute('#genKeyEye', 'aria-pressed') === 'true');
+    await p.click('#genKeyEye');
+  }
+  {   // setups: saved in this browser (never the seed), loaded, deleted with Undo; or copied as a link
+    await p.evaluate(() => localStorage.removeItem('aegis-setups'));
+    await p.click('#stealthBtn');
+    await add('Name / Label', 'TEST CARD');
+    await p.click('#setupsBtn');
+    await p.fill('#setupName', 'Members');
+    await p.press('#setupName', 'Enter');
+    const stored = await p.evaluate(() => localStorage.getItem('aegis-setups'));
+    check('a saved setup holds card, stealth and fields, never the seed', stored.includes('"name":"Members"') && stored.includes('TEST CARD') && !stored.includes(SEED) && await p.$$eval('#setupList .sp-item', x => x.length) === 1, stored);
+    await p.click('#setupLinkBtn');
+    const link = await p.evaluate(() => navigator.clipboard.readText());
+    check('Copy setup link gives a link without the seed', link.includes('#setup:') && link.includes('stealth=1') && !link.includes('Correct'), link);
+    await p.keyboard.press('Escape');
+    await removeField('Name / Label');
+    await p.click('#stealthBtn');
+    await p.click('#setupsBtn');
+    await p.click('#setupList .sp-load');
+    check('loading a setup brings its fields and stealth back', await p.$eval('#stealthBtn', b => b.getAttribute('aria-checked')) === 'true' && await inputOf('Name / Label').inputValue() === 'TEST CARD');
+    await p.click('#setupsBtn');
+    await p.click('#setupList .sp-del');
+    check('a deleted setup can be brought back with Undo', await p.$$eval('#setupList .sp-item', x => x.length) === 0 && (await p.innerText('#toast')).includes('Undo'));
+    await p.click('#toast button');
+    check('Undo restores the deleted setup', await p.$$eval('#setupList .sp-item', x => x.length) === 1);
+    await p.keyboard.press('Escape');
+    const q = await ctx.newPage();
+    const qErrors = []; q.on('pageerror', e => qErrors.push(e.message));
+    await q.goto(link);
+    await q.waitForFunction(() => document.querySelectorAll('.field-row').length === 5);
+    check('a setup link opens with its fields, stealth on, the seed empty, in the Encode view', await q.$eval('#stealthBtn', b => b.getAttribute('aria-checked')) === 'true'
+      && await q.inputValue('#genKey') === '' && await q.evaluate(() => location.hash) === '#encode' && (await q.innerText('#fieldList')).includes('Name / Label'));
+    await q.close();
+    const q2 = await ctx.newPage();
+    q2.on('pageerror', e => qErrors.push(e.message));
+    await q2.goto(PAGE + '#setup:card=nope');
+    await q2.waitForFunction(() => document.getElementById('toast').classList.contains('show'));
+    check('a broken setup link says so', (await q2.innerText('#toast')).includes('could not be read') && await q2.evaluate(() => location.hash) === '#encode');
+    check('setup link pages: no errors', qErrors.length === 0, qErrors.join(';'));
+    await q2.close();
+    await p.evaluate(() => localStorage.removeItem('aegis-setups'));
+    await removeField('Name / Label');
+    await p.click('#stealthBtn');
+  }
+  {   // batch: count up, a pasted list, stealth; CSV, labels and QR codes of the list
+    await p.click('#tabBatch');
+    await p.fill('#genKey', SEED);
+    await p.fill('#brFrom', '101'); await p.fill('#brTo', '105');
+    check('batch: the counted field is marked in the form', JSON.stringify(await p.$$eval('.field-row.from-batch .field-name', x => x.map(n => n.textContent))) === '["Internal ID"]');
+    check('batch: the summary counts the tokens', (await p.innerText('#batchSum1')) === '5 tokens · Internal ID 101 to 105', await p.innerText('#batchSum1'));
+    await p.evaluate(() => { window.__stretches = 0; const f = stretchSeed; window.stretchSeed = (...a) => { window.__stretches++; return f(...a); }; });
+    await p.click('#batchBtn');
+    await p.waitForFunction(() => !document.getElementById('batchOut').hidden && document.getElementById('batchProgress').hidden);
+    const rowsOut = await p.$$eval('#batchList .bo-row:not(.bo-th)', rs => rs.map(r => [r.querySelector('.bo-label').textContent, r.querySelector('.bo-hex').textContent.replace(/ /g, '')]));
+    check('batch: 5 standard tokens from one stretch of the seed', rowsOut.length === 5 && rowsOut.every(r => /^[0-9A-F]{96}$/.test(r[1])) && await p.evaluate(() => window.__stretches) === 1
+      && rowsOut.map(r => r[0]).join() === '101,102,103,104,105', `${rowsOut.length} rows, ${await p.evaluate(() => window.__stretches)} stretches`);
+    let r = await verify(rowsOut[3][1], SEED);
+    check('batch: token 4 verifies with Internal ID 104', r.startsWith('Verified') && r.includes('Internal ID: 104') && r.includes('Location: 1'), oneLine(r));
+    await p.click('#tabBatch');
+    await p.click('#batchCopy');
+    check('batch: Copy all gives one token per line', (await p.evaluate(() => navigator.clipboard.readText())) === rowsOut.map(x => x[1]).join('\n'));
+    const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#batchCsvBtn')]);
+    const csv = require('fs').readFileSync(await dl.path(), 'utf8').split('\r\n');
+    check('batch: CSV with a Dutch date, semicolons, one line per token', /^aegis-batch-\d\d-\d\d-\d{4}\.csv$/.test(dl.suggestedFilename()) && csv[0] === '#;Token;Internal ID;Version;Project Type;Location;Card;Forged'
+      && csv[2].startsWith(`2;${rowsOut[1][1]};102;1.0;10;1;MIFARE Classic sector;`) && csv.length === 7, dl.suggestedFilename() + ' ' + csv[0]);
+    await p.click('#batchList .bo-row:nth-child(3) .bo-qr');
+    const qrText = async () => (await p.innerText('#qrMeta')) + ' | ' + (await p.innerText('#qrPos'));
+    check('batch: a row opens its QR code, 2 of 5', /^Internal ID: 102 · MIFARE Classic sector · 96 chars.* \| 2 of 5$/.test(await qrText()), await qrText());
+    await p.keyboard.press('ArrowRight');
+    check('batch: the arrow key steps to the next token', /^Internal ID: 103 .*\| 3 of 5$/.test(await qrText()), await qrText());
+    await p.keyboard.press('Escape');
+    await p.click('#batchPrint');
+    check('batch: Print labels makes a label for every token', JSON.stringify(await p.evaluate(() => window.__labels)) === JSON.stringify(rowsOut.map(x => x[1])));
+    await p.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    await p.fill('#brTo', '106');
+    check('batch: a change marks the list as changed since forging', await p.$eval('#batchStale', x => !x.hidden));
+    await p.fill('#brTo', '1200');
+    check('batch: at most 1,000 tokens', (await p.innerText('#batchSum2')).includes('At most 1,000 tokens at a time'), await p.innerText('#batchSum2'));
+    // a pasted list: tabs, a quoted cell, an unknown column, accents, an empty cell, spreadsheet dates and amounts
+    await p.click('#batchSource [data-src=list]');
+    await p.fill('#batchCsv', 'Internal ID\tName\tExpiry Date\tAmount\tColour\n201\tJosé Ruiz\t2027-06-30\t1.234,56\tred\n202\t"Anna Bakker"\t\t12.5\tblue\n');
+    const s2 = await p.innerText('#batchSum2');
+    check('batch list: notes for an unknown column and for accents', (await p.innerText('#batchSum1')).startsWith('2 tokens · columns: Internal ID, Name / Label, Expiry Date, Amount')
+      && s2.includes('“Colour” is not a field name') && s2.includes('Accents are left out in 1 value'), s2);
+    await p.click('#batchBtn');
+    await p.waitForFunction(() => document.getElementById('batchDone').textContent === '2 tokens' && document.getElementById('batchProgress').hidden);
+    const listOut = await p.$$eval('#batchList .bo-row:not(.bo-th) .bo-hex', x => x.map(n => n.textContent.replace(/ /g, '')));
+    r = await verify(listOut[0], SEED);
+    check('batch list: line 1 verifies with its values (folded name, ISO date, 1.234,56)', r.includes('Internal ID: 201') && r.includes('Name / Label: JOSE RUIZ') && r.includes('Expiry Date: 30-06-2027') && r.includes('Amount: 1.234,56'), oneLine(r));
+    r = await verify(listOut[1], SEED);
+    check('batch list: an empty cell leaves the field out', r.includes('Name / Label: ANNA BAKKER') && !r.includes('Expiry Date') && r.includes('Amount: 12,50'), oneLine(r));
+    await p.click('#tabBatch');
+    await p.fill('#batchCsv', 'Internal ID;Name\n301;OK\n302;bad_name\n303;' + 'X'.repeat(40));
+    await p.click('#batchBtn');
+    const err = await p.innerText('#batchError');
+    check('batch list: bad lines block forging and are named', err.includes('Line 3: Name / Label: “_” cannot be stored') && err.includes('Line 4: Name / Label: maximum 31 characters'), err);
+    // stealth: each token its own salt and stretch
+    await p.fill('#batchCsv', 'Internal ID\n401\n402\n403');
+    await p.click('#batchStealthBtn');
+    await p.click('#batchBtn');
+    await p.waitForFunction(() => document.getElementById('batchDone').textContent === '3 tokens' && document.getElementById('batchProgress').hidden);
+    const st = await p.$$eval('#batchList .bo-row:not(.bo-th) .bo-hex', x => x.map(n => n.textContent.replace(/ /g, '')));
+    check('batch stealth: 3 stealth tokens, all different, no standard check', st.length === 3 && new Set(st).size === 3 && st.every(h => /^[0-9A-F]{96}$/.test(h)) && !st.some(passesStandard)
+      && await p.$eval('#stealthBtn', b => b.getAttribute('aria-checked')) === 'true');
+    r = await verify(st[2], SEED);
+    check('batch stealth: token 3 verifies with Internal ID 403', r.startsWith('Verified') && r.includes('Internal ID: 403') && r.includes('stealth'), oneLine(r));
+    await p.click('#tabBatch');
+    await p.click('#batchStealthBtn');
+    await p.setViewportSize({ width: 320, height: 700 });
+    check('batch view at 320 px: no horizontal overflow', await p.evaluate(() => document.documentElement.scrollWidth <= 320));
+    await p.setViewportSize({ width: 1280, height: 800 });
+    await p.click('#tabEncode');
+    check('Encode view again: card back, batch panel and field marks gone', await p.$eval('#tokenCard', x => !!x.offsetParent) && await p.$eval('#batchPanel', x => !x.offsetParent)
+      && await p.$eval('.field-row', r => getComputedStyle(r, '::after').content === 'none' || getComputedStyle(r, '::after').content === 'normal'));
   }
   check('no native dialogs', nativeDialogs.length === 0, nativeDialogs.join(','));
   check('no page errors', errors.length === 0, errors.join(';'));
