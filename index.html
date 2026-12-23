@@ -112,6 +112,7 @@
 
         /* Data fields */
         .meter-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+        .meter-head h2 { white-space: nowrap; }
         .meter-text { margin-left: auto; font: 500 13px var(--mono); color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
         .meter-extra { color: var(--ink-3); }
         .meter.over .meter-text { color: var(--accent); }
@@ -231,7 +232,7 @@
             .key-grid { grid-template-columns: minmax(0, 1fr); }
             .field-row { grid-template-columns: 92px minmax(0, 1fr) 50px 30px; gap: 6px; }
             .field-name { font-size: 13px; }
-            .meter-extra { display: none; }
+            .meter-extra, .meter-unit { display: none; }
             .menu { width: min(290px, calc(100vw - 40px)); }
             .dlg-body dl div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
             .actions { flex-wrap: wrap; }
@@ -290,7 +291,7 @@
             <div class="meter" id="meter">
                 <div class="meter-head">
                     <h2 id="fieldsLabel">Data fields</h2>
-                    <span class="meter-text" id="meterText" aria-live="polite">0 / 248 bits</span>
+                    <span class="meter-text" id="meterText" aria-live="polite">0.0 / 253.8 bits</span>
                     <div class="add-field">
                         <button type="button" class="btn-line" id="addFieldBtn" aria-haspopup="true" aria-expanded="false" aria-controls="addFieldMenu">
                             <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add field
@@ -358,24 +359,24 @@
             <h3>Seed and key index</h3>
             <p>The seed is the only secret. It is stretched with PBKDF2-SHA256 (600,000 rounds), so guessing it from a captured token is slow; a long, random seed is still the real protection. The 6-character key index tells you which seed a token belongs to. It is readable without the seed but masked differently in every token, and changing it breaks the seal.</p>
             <h3>Data fields</h3>
-            <p>Up to 15 fields: 248 bits on a MIFARE sector, 1,360 on a sticker. Which fields are present is one combined number of at most 21 bits, so fields always appear in list order. Each value is stored as compactly as its type allows:</p>
+            <p>Up to 15 fields: 253.8 bits on a MIFARE sector, 1,365.8 on a sticker. The whole token is packed as one number with arithmetic coding, so each value costs exactly its information content and nothing is rounded up. Which fields are present costs at most 20.4 bits; fields always appear in list order.</p>
             <dl>
                 <div><dt>Number</dt><dd>6 bits up to 15, 10 up to 271, 18 up to 65,807, otherwise 34 (max 4,294,967,294)</dd></div>
                 <div><dt>Whole number, amount</dt><dd>The same, with a sign; amounts keep 2 decimals</dd></div>
-                <div><dt>Date</dt><dd>13 bits from 256 days before to about 10 years after the forge date, otherwise 17 (01-01-2025 to 2204)</dd></div>
-                <div><dt>Text</dt><dd>Up to 31 characters of A–Z, 0–9, space, dot, dash and slash, in the cheapest of four alphabets: digits 3.8 bits a character, hex 4, letters 4.8, everything 5.3</dd></div>
+                <div><dt>Date</dt><dd>12.1 bits from 256 days before to about 10 years after the forge date, otherwise 20 (01-01-2025 to 2204)</dd></div>
+                <div><dt>Text</dt><dd>Up to 31 characters of A–Z, 0–9, space, dot, dash and slash. Names and words are predicted letter by letter from Dutch and English letter statistics, about 3–3.5 bits a character; codes use the cheapest flat alphabet: digits 3.8 bits a character, hex 4, letters 4.8, everything 5.3</dd></div>
                 <div><dt>Flag</dt><dd>No bits; present means yes</dd></div>
             </dl>
             <h3>Security</h3>
             <dl>
-                <div><dt>CRC-16 checksum</dt><dd>Covers the whole token and catches typos without the seed</dd></div>
+                <div><dt>CRC-16 checksum</dt><dd>Covers the whole token and catches typos without the seed; its constant also tells the format version</dd></div>
                 <div><dt>48-bit HMAC seal</dt><dd>Proves the token was made with this seed and index and has not been changed</dd></div>
                 <div><dt>Encryption</dt><dd>The forge time and all fields are encrypted with a key derived from the seed</dd></div>
             </dl>
             <h3>Stealth</h3>
-            <p>A stealth token has no marker, no checksum and no readable index. Every byte is random or derived from the seed, so without the seed nobody, not even a custom tool, can tell it from random data. MIFARE tokens stay 96 characters (236 bits for fields); sticker tokens are only as long as the data needs, plus a random extra. Decode recognises them once the seed is entered. A typo is then repaired and reported if it is a single character outside the first 8; the key index appears only after verifying.</p>
+            <p>A stealth token has no marker, no checksum and no readable index. Every byte is random or derived from the seed, so without the seed nobody, not even a custom tool, can tell it from random data. MIFARE tokens stay 96 characters (237.8 bits for fields); sticker tokens are only as long as the data needs, plus a random extra. Decode recognises them once the seed is entered. A typo is then repaired and reported if it is a single character outside the first 8; the key index appears only after verifying.</p>
             <h3>Older tokens</h3>
-            <p>44-character tokens from the first version of the page can still be verified.</p>
+            <p>Tokens from before v6 (standard v5 and stealth v1), and 44-character tokens from the first version of the page, can still be verified.</p>
             <p style="margin-top: 20px"><button type="button" class="btn-line" id="helpClose">Close</button></p>
         </div>
     </dialog>
@@ -430,16 +431,34 @@ const FMT = {
     KDF_ITERATIONS: 600000,
     KDF_SALT_PREFIX: 'aegis-crypto-forge/v5/'
 };
-// Catalogue size per format marker. The field-set number depends on it, so adding
-// fields means a new marker; keep the old entries so older tokens still decode.
+// v5 only (verify): catalogue size per format marker.
 const MARKER_CATALOGUE = { 5: 23 };
+
+/* v6 standard token (n = 48 or 187 bytes):
+ *   bytes 0..n-3  one integer T = (maskedIndex * N + ciphertext) * 2^48 + seal
+ *   bytes n-2..   CRC-16/CCITT-FALSE of the bytes before, XOR 0x0014
+ * N = floor(2^(8(n-2)-48) / 36^6): the room left after seal and index. There is no
+ * marker: the CRC constant tells v6 from v5. It is chosen so that no single wrong
+ * character and no swapped neighbours can make a token of one version pass the other's
+ * check, at either length.
+ * Body (plaintext, < N): timestamp, field count, field set and values, encoded with
+ * the entropy coder below. Ciphertext = (body + keystream) mod N, with a keystream 128
+ * bits longer than N, so it is uniform. Seal = HMAC over version, length, index and body. */
+const V6 = {
+    CRC_XOR: 0x0014,
+    SEAL_BITS: 48,
+    TIME_EPOCH: 1735689600,             // 01-01-2025 00:00:00 UTC
+    TIME_RANGE: 2366841600,             // seconds until 01-01-2100
+    COUNT_RADIX: 16,                    // 0-15 fields
+    CATALOGUE: 23,
+    KDF_SALT_PREFIX: 'aegis-crypto-forge/v6/'
+};
 function makeProfile(id, name, short, bytes, writeHint) {
-    const bodyBits = bytes * 8 - FMT.MARKER_BITS - FMT.INDEX_BITS - FMT.SEAL_BITS - FMT.CRC_BITS;
+    const bodyBits = bytes * 8 - FMT.MARKER_BITS - FMT.INDEX_BITS - FMT.SEAL_BITS - FMT.CRC_BITS;    // v5 layout
     return {
         id, name, short, bytes, writeHint,
         hexLen: bytes * 2, preCrcBytes: bytes - 2,
-        bodyBits, bodyBytes: Math.ceil(bodyBits / 8),
-        fieldBits: bodyBits - FMT.TIME_BITS - FMT.COUNT_BITS
+        bodyBits, bodyBytes: Math.ceil(bodyBits / 8)
     };
 }
 const PROFILES = [
@@ -455,9 +474,11 @@ let activeProfile = PROFILES[0];
  * derived from the seed, so without the seed a token cannot be told apart from
  * random data.
  *   32  salt        random; PBKDF2 salt, so every token has its own keys
- *   48  seal        HMAC-SHA256(macKey, "aegis/s1" | salt | length | plaintext), truncated
+ *   48  seal        HMAC-SHA256(macKey, "aegis/s<v>" | salt | length | plaintext), truncated
  *   ..  ciphertext  plaintext XOR HMAC-SHA256(encKey, seal | n) keystream
- * Plaintext: key index (32) | timestamp (32) | field count (4) | field set + values | zero padding.
+ * Plaintext v2: one integer from the entropy coder: key index, timestamp, field count,
+ * field set, values (leading zero bytes fill the length).
+ * Plaintext v1 (verify only): key index (32) | timestamp (32) | count (4) | set + values | zeros.
  * Length: classic is always 48 bytes (a full sector). Sticker tokens are as long as
  * the data needs plus 0-16 random bytes, so the length is no fingerprint; up to 189
  * bytes of data, which fits every field combination. The decoder tries each known
@@ -465,15 +486,13 @@ let activeProfile = PROFILES[0];
 const STEALTH = {
     SALT_BYTES: 4, SEAL_BYTES: 6, INDEX_BITS: 32,
     KDF_SALT_PREFIX: 'aegis-crypto-forge/stealth/',
-    VERSIONS: [{ v: 1, catalogue: 23 }],          // newest first
+    VERSIONS: [{ v: 2, catalogue: 23 }, { v: 1, catalogue: 23 }],          // newest first
     SIZES: { classic: { fit: 48, pad: 0 }, sticker: { fit: 189, pad: 16 } }
 };
-const STEALTH_OVERHEAD_BITS = (STEALTH.SALT_BYTES + STEALTH.SEAL_BYTES) * 8 + STEALTH.INDEX_BITS + FMT.TIME_BITS + FMT.COUNT_BITS;  // 148
-const STEALTH_MIN_BYTES = Math.ceil(STEALTH_OVERHEAD_BITS / 8);
+const STEALTH_FRAME = STEALTH.SALT_BYTES + STEALTH.SEAL_BYTES;
+const STEALTH_MIN_BYTES = 19;           // frame + index, timestamp and count (v1: 148 bits; v2: 66.2 bits + frame)
 const STEALTH_MAX_BYTES = Math.max(...Object.values(STEALTH.SIZES).map(z => z.fit + z.pad));
-const stealthFieldBits = profile => STEALTH.SIZES[profile.id].fit * 8 - STEALTH_OVERHEAD_BITS;
 let stealthOn = false;
-const fieldMax = profile => stealthOn ? stealthFieldBits(profile) : profile.fieldBits;
 const LEGACY_HEX = 44;
 const INDEX_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const RANDOM_INDEX_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';   // excludes 0, 1, I, L, O
@@ -540,25 +559,82 @@ function calcCRC16(bytes) {         // CRC-16/CCITT-FALSE: poly 0x1021, init 0xF
     return crc;
 }
 
+/* ---------------- Entropy coder (v6) ----------------
+ * A v6 body is one integer built with rANS (asymmetric numeral systems) on BigInts,
+ * without renormalisation. Each value is a "symbol": a digit with a radix R (costs
+ * log2 R bits) or an entry of a frequency table (costs log2(total / freq) bits).
+ * Nothing is rounded up per value; the whole body loses a few millionths of a bit.
+ * Symbols are collected in reading order and encoded back to front, so the decoder
+ * reads them front to back. Encoding starts from a value that the decoder gets back
+ * at the end (v6: the timestamp). Starting from a large value avoids the start-up
+ * cost of rANS (a table symbol written onto a small state costs more than its share). */
+class AnsWriter {
+    constructor() { this.syms = []; this.bits = 0; }      // bits: ideal cost, for display
+    sym(start, freq, total) {
+        this.syms.push([BigInt(start), BigInt(freq), BigInt(total)]);
+        this.bits += Math.log2(Number(total) / Number(freq));
+        return this;
+    }
+    digit(d, radix) { return this.sym(d, 1, radix); }
+    symbol(table, s) { return this.sym(table.cum[s], table.freq[s], table.total); }
+    value(start) {
+        let x = BigInt(start);
+        for (let i = this.syms.length - 1; i >= 0; i--) {
+            const [c, f, m] = this.syms[i];
+            x = (x / f) * m + x % f + c;
+        }
+        return x;
+    }
+}
+class AnsReader {
+    constructor(x) { this.x = x; }
+    digit(radix) {                                         // returns a BigInt
+        const m = BigInt(radix), d = this.x % m;
+        this.x /= m;
+        return d;
+    }
+    symbol(table) {
+        const m = BigInt(table.total), r = Number(this.x % m);
+        let s = 0;
+        while (table.cum[s + 1] <= r) s++;
+        this.x = BigInt(table.freq[s]) * (this.x / m) + BigInt(r - table.cum[s]);
+        return s;
+    }
+}
+function makeTable(freq) {
+    const cum = [0];
+    for (const f of freq) cum.push(cum[cum.length - 1] + f);
+    return { freq, cum, total: cum[cum.length - 1] };
+}
+const log2Big = v => {                                    // log2 of a BigInt >= 1
+    const n = bitLength(v);
+    return n <= 53 ? Math.log2(Number(v)) : n - 53 + Math.log2(Number(v >> BigInt(n - 53)));
+};
+
 /* ---------------- Value encodings ---------------- */
 
-// Number: 2-bit size class, then 4/8/16/32 bits of (v - class base).
+// Number: size class (1 of 4), then the offset within the class (16 / 256 / 65,536 / rest).
 const NUM_CLASSES = [{ bits: 4, base: 0n }, { bits: 8, base: 16n }, { bits: 16, base: 272n }, { bits: 32, base: 65808n }];
+const NUM_SIZES = [16, 256, 65536, Number(UINT_MAX - 65808n + 1n)];
 const numClass = v => NUM_CLASSES.findIndex(c => v - c.base < (1n << BigInt(c.bits)));
-function writeUint(w, v) {
-    const k = numClass(v);
-    w.write(k, 2).write(v - NUM_CLASSES[k].base, NUM_CLASSES[k].bits);
-}
-function readUint(r) {
+function readUint(r) {                                    // v5
     const c = NUM_CLASSES[Number(r.read(2))];
     return c.base + r.read(c.bits);
 }
-const uintBits = v => 2 + NUM_CLASSES[numClass(v)].bits;
+function pushUint(w, v) {
+    const k = numClass(v);
+    w.digit(k, 4).digit(v - NUM_CLASSES[k].base, NUM_SIZES[k]);
+}
+function popUint(r) {
+    const k = Number(r.digit(4));
+    return NUM_CLASSES[k].base + r.digit(NUM_SIZES[k]);
+}
 const zigzag = v => v >= 0n ? v * 2n : -v * 2n - 1n;
 const unzigzag = z => (z & 1n) ? -(z + 1n) / 2n : z / 2n;
 
-// Text: 2-bit mode, 5-bit length, then the characters as one base-b number.
-// The cheapest mode whose alphabet covers the text is used.
+// Text: mode, length, then the characters. Four modes are flat alphabets; the fifth
+// predicts each character from the two before it (letter model below). The encoder
+// takes the cheapest mode for the text.
 const TEXT_MODES = [
     ' 0123456789.-/',                 // numeric (14)
     '0123456789ABCDEF',               // hex (16)
@@ -566,23 +642,7 @@ const TEXT_MODES = [
     TEXT_ALPHABET                     // full (40)
 ];
 const packedBits = (n, b) => n === 0 ? 0 : bitLength(BigInt(b) ** BigInt(n) - 1n);
-function textMode(s) {
-    let best = -1;
-    TEXT_MODES.forEach((alpha, m) => {
-        if ([...s].every(c => alpha.includes(c)) && (best < 0 || packedBits(s.length, alpha.length) < packedBits(s.length, TEXT_MODES[best].length))) best = m;
-    });
-    return best;
-}
-const textBits = s => 2 + 5 + packedBits(s.length, TEXT_MODES[textMode(s)].length);
-function writeText(w, s) {
-    const m = textMode(s);
-    const alpha = TEXT_MODES[m];
-    const b = BigInt(alpha.length);
-    let v = 0n;
-    for (const c of s) v = v * b + BigInt(alpha.indexOf(c));
-    w.write(m, 2).write(s.length, 5).write(v, packedBits(s.length, alpha.length));
-}
-function readText(r) {
+function readText(r) {                                    // v5
     const alpha = TEXT_MODES[Number(r.read(2))];
     const len = Number(r.read(5));
     let v = r.read(packedBits(len, alpha.length));
@@ -592,8 +652,84 @@ function readText(r) {
     return s;
 }
 
-// Date: 1 flag + 12 bits relative to the forge day (-256..+3839), else 1 + 16 bits absolute.
+/* Letter model: for each character, how likely each next character is, given the one
+ * or two before it. Built from Dutch and English word counts (FrequencyWords, from
+ * OpenSubtitles 2018, CC BY-SA 4.0) by tools/build-text-model.js. It is part of the
+ * format: changing it needs a new format version. Stored as 4-bit levels (weight 2^level):
+ * 40 x 40 for "previous character", then 27 x 26 rows of 27 for "letter after a space or
+ * letter" (their digits and . - / levels come from the previous letter's row). */
+const TEXT_MODEL_B64 = 'bv7t3u3d7t7q7+zui8u7u7u7u8vuzdnNrI3t+Mf97MqcqIiIiIiLqb63f1SNhed+ZNuddktnd3d3d3qYzmt9V/1txn5nydxUSmd3d3d3epj9h796nZipnYXMq5lKd3d3d3d6mPy83bysfOz6uP7by6qoiIiIiIup/qjf7K+q6o+V7O6qW6iIiIiIi6n9hb9rzGi4rHTLq3dJd3d3d3d6mO+Gj3WeZpquZsntWFtnd3d3d3qozK3OvWfb3Py3ztm2hqd3d3d3eqjeld/LjH6p3rR7vblGt3d3d3d6mP2Wj3itrMm9hMzba0uHd3d3d3qY7pnfuo+L6o6kjMypTXiIiIiIiqnvyq+InlidntScrHdLd3d3d3d6qPyb3Z6ci5i8dozaqFqXd3d3d3qY27zNzKuM3f7W/d7MmpiIiIiIi6numJ+LzqnpntTs3JhamIiIiIiKqahmIiIpIiIoJSJfIiIlVVVVVViG/rvfrK6MzM62zt26XKiIiIiIi6n8nZ2IzJq6rMh864lKd3d3d3d6mP2aj4neuLmNhNzMmkuXd3d3d3qo3M3dva+M7fnX/+ytmriIiIiIi6mdNW9DTVSjXVO2OVRINmZmZmZph9+Xr4feaajOdLuZd0lHd3d3d3qY/Y5+lL5GqHzoRuyInEd3d3d3eqj7mZt3aleqq6ObmWhUZmZmZmZph85lX0aeVpduZHd8fEq3d3d3d3qY+IiIiIiIiIiIiIiIiI7u7u7u7u74iIiIiIiIiIiIiIiIju7u7u7u7viIiIiIiIiIiIiIiIiO7u7u7u7u+IiIiIiIiIiIiIiIiI7u7u7u7u74iIiIiIiIiIiIiIiIju7u7u7u7viIiIiIiIiIiIiIiIiO7u7u7u7u+IiIiIiIiIiIiIiIiI7u7u7u7u74iIiIiIiIiIiIiIiIju7u7u7u7viIiIiIiIiIiIiIiIiO7u7u7u7u+IiIiIiIiIiIiIiIiI7u7u7u7u77u7u7u7u7u7u7u7u7vd3d3d3URPu7u7u7u7u7u7u7u7u93d3d3dRE+7u7u7u7u7u7u7u7u73d3d3d1ETO3untvIr9+Nnu3cyal+ZU9UfWTWTVTUXUVJV+ZnxV62XWX3TWbGRKaOV39Ff3VXj1TmXXpKWdnd67rYju+Lv9zOn7mPl45kT3TnT1T3fkRZRtRV80jDS1bWTWXDc4N/VF9ETlZJT2ZmXUZLS4irupWKus+Ia8xJZEePd390TYZFT3SEj0ZGSPVm9or2bo71XmbV1aWfZV91b2iXj2RIjmRLafW15GXlVpbmSXbWZLS/eH9obkdkT1R4jWRKaZy6rZuHy9/OTareuYh/Z351zmbnblT7fWRZWZZyIiKiIiKSIibyIiJ+VW8znVNFXlRWTVU5OeXn5m7Yvczep3/XxLWuZ19F/oZmb1T5bZxLbHiIeKv0m79NTNqmtEhtNU8zTTSzXVPGOkRFN/R09F7kVVTlTEWUZITexE5ET0SqTEREzbS6SdMz41WzM3PzNnPJMzO+ZE9Er0Rkb2RHTU5EaJV8Ssm03c9KT71ERETc2b5EnmT0rkTdnEdMS7bH1H/F6ma2mo6kRKT9md+arrm8rZjMm8lMjkmsirREv7q0TduKhIr8yd7/zJ3bq7Xe+M1Yzsg89crYWazIO7u4c2f9M4xzvJOrrGOZijY4PZedxraWnr9Ibs2IhHbvRE9ETbREn5RETJRETrlY+Hna2oinSL6mdJj8qs66jnz7e6StyrpKj916+HnmadvOSMq1hKf8rfyOnZ2Y24eN6ql7rzMzkzujzMiDPduziKPsh45lzLmofPSs2lhJfZIiIiKyIiIioiLyIiL+zf6sro3dzbjt+rl9n7m41p3ayaq7h/+3dKf8jG+H36ipfGTN3HhIfnvOrOeHrs1aXv9Z61utNj8zPjN1fjOVN2M6P/uK3JrE3Z60S9pEpMT7M44zPjOqPKMzwzs7P7t6yXjDe6u3ONqDk2bdR49Ef0SZTHSEq0RN3O3tmMq63q+KX+2oibu8OT8zPTPTOzhsODM9P9MzszMzOjPjMzOjMzPMMzwzPDMzPTMzPzMzPdjO693Iz76bf/7N1q3TMzPzMzMzPTMzMzMzP9hb9rzGi4rHTLq3dJffMzozPDMzPTMzrTMzPcu86Ndfvp/Zjd54WFu6Ii8iIiIiKyIiKSIiLzMzMzPjMzMzMzMzMzNeMz8zPjMzPjMzXDM8PeRE1ET0RES0RLRE60TDMz0zMzMzPzMzOzMzPdyu6rm3vd74X9793Nr8MzMzMzMzPzPTMzMzPyIiIiIiIiIiIiIiIiJ/RE9ET0RET0RkTkRKTzPD4zjDczPYMz2zMzP7Mz2jPYOzOTO8ODkzO0vdq8fors2Yj+7ER8vCIi0iLyIiIiKiIiIiI/Mz4zMzMzPDMzMzMzMiIiIiIiIiIvIiIiIiL4N2yIOTejk5O7iHMzjjMzMzMzMzMzMzPzMzPbysm6m3v96NT+7LhJfNTk9ETkRERETuRERES+RE9EvUTET0SXrkRHT0TU1ERERET0S8TURET6icuVajfL2MPdmGY5XfM9MzMzPjPjM8MzMzPeRE9ET0RETkT0TkROTudn91bmWZrWXI/FhJfPmu/LVbXa7dXe6sVVnjM98zMzMzMzMzMzMzP7po6IrXbKqqONqTpcN/RE9ETkREfkRETkRKT/RN1ETkRERMTETERES/Mz4zPjMz2zM7PTMzPLq7mqqljf/LXbvbp5f8RORE9ERERETdvURESSIiIiIiIiIiIiLyIiKPRE9ETkRETkRETURMTyIiIiKiIiKSInqSIiLsZE6FX1S3XXS8TYRGSryry0THT9udT/60RErzMz4zPTMzMzM8MzMzPyIiIiIiIiIiIiIiIiL9jn6UvkaofOhG7IicT5vTM3MzO4s6O5czNzPtMz8zMzMzMzMzMzMzPvrdmerFve97Xs+8uOmfRE9ES0TUTkTJTEROTvRE2k7UTETqTLTkRETNY38zrjPDPDO5aDY9P8q8y5eHrb+rb8urmGpPRE1ETkTET0TETkRER7Ii8iKyKKKSKSKCcpKvRJ9ETURETUSqTURKTNrc6/RKq7/KXO2seXmrIi8iKiIiKiInLCIiKvMz4zPTPDrjPTPDwzObMz8zPTMzPDMzOjM+OfMzwzPzMzPTMzPKMzj+Mz4zPDMzOTODqDMzPorc+ce4ve/8Xcvb2pu/RE1EvUTkTkTUTUREQiIiIiIiIiIiIiLyIiK/Rk9ET0RETkREfkRLb5m5xoqWmpm6OIyIg1b5IisimiIieiKiIiImLN38y6n1zd2bnuzKxVVORM9ET0TETkTESURESfRE5ET0RETUSkRERJTyIiIiIiIiIiIiIiIiL5hSkpKiinpSJqJiUiKfMzszPpMzPTMzPDszPareWsyF3t5bb+/chVfu6E9ETXTUT3T73HRLmsWW1G7U20bUTI/ERJb7da1pbHeHemOqing4bWitrLiXzs5MT925h2r8id7orbnIjpTM/YhIftlM99nYmonGTay5lJffhH9EnURKT0SkjURKTYifyNd4zb5oTN1bdGvfMz4zOTMzPTMzPTMzPrlI9nnL24rXS82XpIf9qe/Kn2vqnbWN26lcju1s92nkecntR7uXRKb6istqinmHqWR7x4g2j0usvMekra/OT7zbtET/lo+J3rjojdXt/YlaiCIiIiIiIiIiIiLyIiL8ut2svIy7u6W+yrtKr5jItGmnipmbVN6XU3X9mm54zceXi4TN63pJmlmJiNmD2bw6P9071zydM180PDSTPTO3OWM3PuqZ+HvkeZjoStq0dITuTk1kzUSUS/hG7ESbT5h3xyeFaZmnJ7hSciLccz8zbjMzPTODO3s2nM37tbn1zv9VX+/du7pORE9ET0T0TETkSkRET/TURE5ETkTkRERERETsmY85q4qpOrPLiJoznsrs5IfEjr5ET9y5tIjrMz+jbjPJjDO8hzM7MrIi8iuiJyKSKiKCIiI/Mz4zOzMzPDMzOTMzOsr869R8nk+kft1LS0grIi8iIiIiKyIiKCIiLNMz4zPTOzzzOzMzszOvRE9ET0RET0RETkRNTPMz0zM6MzPzMzMzM6M+Mz8zPDMzMzMzOzMzOYing5VzjGvXP6vGeYa/RL9ERET0TkRETERESoZiIiKSIiKCUiXyIiJ/RE9GT0RHTkRGTERKT4rkxEqEjYpORI+KRET5gz4zrGWTajOaVzk6OzjYs7p5j74zPNuTMzlPRE9ESkS0TkTkTUREQ/Mz8znjMzPDMzMzMzPyIiIiIiIiIiIiIiIiLzMzMzPTODOzM9MzMzNNRE9ETURET0RETktETvycq8fYXt+KX968pbvfRE9EvUTUT0T6q0RNT0RE5E1ERET/TvRERET6Nj43qzNjO2OjOmMznqydybunzs+7TtyNxHxERE5ET0RET0TkT0RES8M28zjTPHanOrODM8Pbo31TajajmzNr+Tg3OrvK26NaPK/HPNucM1qrIi8iIiIiIiIiKiIiKcMz4zPTOzPzPTPD06N+RE9ETkRETkRETERNTPMz4zPTMzPTMzOjM5PvRE9ETkRLTnRMjERHT8uu+bnVzr/6Xs7MtZrfREtET0T0TkTPTURETyIiIiIiIiIiIiIiIiJvMz4zPjMzPjNzOzM6P5u5maqGuqebOa57k3n4MzwzujMzPTOjOzMza+Wp+Zf4ft+qXuy6Veo/Mz8zPTPDPDOzPTMzM9Mz8zPTMzPDOzMzM6P9jn6UvkaofOhG7IicT5gzkzMzOco9OTOqMzM/MzszvDMzPDMzPDszPNu9uanHzt+df869tKq8MzszOjOjPzPDOzM8P+RERE5ETkT0TkRERETfMzozPDMzPjPjOzMzPty92njlrs2qj925prg6MzPjOzMzPTMzPzMzM/Mz4zMzMzMzMzMzMzPzMzoz6zMzOzMzOTMzPLvL6sh9vs+tfd2KZYlORE9ERERET0RET0RET9Mz0zPjPTMzMzMzMzPdRE9ETkRETkRKREROTvRE9ETUROTaRMS0RET9RE5ET0RE7kROTERJTKu767a2vt79bt361ZbPM+MzzjPTPDMzPDMzPzMzMzMzMzMzMzPzMzOdMz4zPzNoPjM2izM6P3KiiCiiInKiIiuCIiL5qI6araiaioOMp5k5jLvMqsv3ju6LTt3H2IciIiIiLyIiLSIiIiIiKvMz4zvTMzPTMzMzMzPyIiIiIiIiIiIiIiIiL7qMo6MzOridOdqzODMiIi8iIiIiIiIiIiIiL8u5RsqUns+oTM13ZEnN505ETkT5i0TcTUdJT/SU5E/k+0jES83ERJb8Zd9bfXeXu1SMqklJX3mcrLdWzL5rTu28pFrrRH73f5e4TESZ/EhNT8hc98/WSJ22S7u4dGfPMzszPTMzPTMzPTMzP7qTOzPawz0zOjo5OTPqlNvMmE+557RcuMlEz9tG9orL6IbISM6nlGnsqN6Jnqr7nISMyKhMfuyK92nkaujfSMzEhIjbi8yvi4uGuXZsyadXe3aIk3RDSn+IOprHdjX8mE5ou6baS/Se3IhIjCkiIiIiIiIiIiLyIiLtrM+bbWvcjKfN26pKb8rr2a3Lu8rLeu+phIf9rK+N3qq6rJS97LlOzDM4MzM3O/MzOOkzMzOsMz9jPTUzOjN1NXNZM/Mz0zPjMzPTMzMzMzP6k40zPTgzPKMz2TM4O/IikiIiIiLCIiKiIpLNMz8zPDM4PDMzOzMz3/v7q9zI3O9dXuucyszLMz8zMzOzMzPDOjMzPyIiIiIiIiIiIiIiIiL7mI8zPLmpc5O8w5gzj6rIqmZVaIuGO+qXpTrzg76DqMqIiZM844ozjagz84OjMzM4OL0zMzg6Mz8zOjMzPTMzMzMzPsqausuPre5KS4yahInzMzMzPTMzPDMzMzMzP4ln41uYVWOWM8szgzb9M54zOzMzM7M6w7MzP9xM9ETURERMRM1ERET7k605qjjHM2M7tnkzfc3M6b7azE/ITdj6Sdn7xE9ERETESUS06URESoZiIiKSIiKCUiXyIiLyIiIiLCIiLCIiIiIiL0yotKury7pLRL+LlEj6Mz47i8MzM4PJOjgzPMpOfLfpv95KTvuLtEQnIi8iLCIiKyIiKCIiLNMz4zPzMzPTMzMzMzP9jn6UvkaofOhG7IicTzMzMzMzMzPjMzMzMzM5Mz8zPTMzPDMzMzMzPuyrmbq5re+dTt65pts/Mz0zPDODPTOzOzMzP+RE5E70TkREREREREStMzozPTMzPzPDMzMzPodsx3SWnY94TryodLZPTEtETkS0TkRETkRETt0z8zMzMzPTPjOjMzO+Mz8zOjOoPjOajDM4PIis1qNsnL+KO7s2Y3YqIi8iIiIiKCIiJyIiJpIi8iLCVyKSIiJyIiJ/RE9ETkRETkREbERMTPMzwzOzMzMzM5OjMzN9Mz4zPjMzPzMzPDMzPYq527mIvP3dTcvKlGqvRExETkTkT0TUTERESoZiIiKSIiKCUiXyIiJ/RE5ET0RETURETkRLT5ioxZqHiIepOHyoc2X6cz5jijMzOmOjN3UzXIuKg4PHm7+MPNuok4ozMz8zMzPTPjPTMzMzM/Mz0zfTMzPDNzNzMzPyIiIiIiIiIiIiIiIiL6IokiIiLCi5KpKSkiKvMz0zPzMzMzMzPDMzPevdetrHyM98fd7busu/RE9ETETETkTaTURNSdM4wz2zkzPzOjPTM4j7h56HnXiYu4OrmHk3j9rN28jHuc+qXe3Mm8r7uMuJfJObi2PMu7k2nNc88zPTMzPDPHtzM3c+OT8zPDMzPzMzOzM6O9vb7Ndfys+8md2caUuvMz0zOTMzPzMzOzMzP+hE5EnneprXSNqUpLTthn+GflRpfYR8emdOT/lL+ETUSrjrSdqkhITsM786PjMzOzM7vTMzPcvb7Oi3ys79ju7d6Mv8hK+07bjKS0TN26REqoZiIiKSIiKCUiXyIiJLRE9ET0RETkRETEROT5iYwzqqiIi5NYxXc2b8M40zzcY4PDO7a2c7nL3828b67O6aXO64q1h9Mz8zPTOTO4OjNzMzM/Mz0zPTMzPDOTMzM5P9jn6UvkaofOhG7IicT4VohWKSJ5p4J6dCgifexE9E30RETURETUxETejMmdrK3b95bt6narredI90TkTkjnTcvURJS8z9vOzE7c27ykpKRET9Mz86p3M4OTO7MzMzPrmd1pi2jb+nTs2JmYjLMzwzOzOzPzMzOzM7POMz8zOzM6OjOjMzMzO+Mz8zOTM7PjMzPTMzPKXdyMZdvp90TO10Woj/Mz0zPTMzMzMzMzMzO9Mz0zOzPTrzMzMzwzO/RE9ETkS0TkRESkRNTNMz9jfjOKPFM5PDM9P9Mz4znjOzOzM8OjMzPJu96cmpzN/qT97clorupV+Hzbr3XoXd7YVamoZiIiKSIiKCUiXyIiL9MzszPTMzPTM+OjM7r5mpx3enOGenNn14Y5P4Mz0zkzMzOTOnM5MzO5fbu8nJnt9JTv20RJzvRE9ERES0TcTkRERETuRE9ETkRETkRERERETyIiIiIiIiIiIiIiIiL5OIk3M2mTODOtuDYzPeMz8zPjMzMzMzMzMzP+zdmtvHvt2dbc+8l4o+OT8zPDPDPTPTPDM5OrMz8z3TezPDOnyjM7P8l5+JnaipfIS8qolKX7m96be0nM6Jfuy7yslNRE9ET0TkT0TUTURET5c31leTaWWVObmEY2fPRE9ETESET0RITkhJTdrp/Ohryr/Mqe27SUtPRE9ETURET0RET0RKT8tI+YjbfIrXS92XpLqeMz4zPzMzPTMzOzM+NPRE9ETkRETkRERERETNMz8zPjUzPDM4OTM9P63d6tjHre7tX9/t+6qfRExErETkTkTkTURJSSIiIiIiIiIiIiLyIiK+RE9ET0RETkRETUROT6e42orHi5a8NY64o4f9lp5ovrm6fITda6tKjtvb7bjorfysXe/Fx5V+Mz8zPjPDPjOzOjM5M+Mz8zrjMzPjOzODMzPzMzszPjMzMzMzMzMzP7pog3iTObO5M5yHtzPORE9En0RETUREmktLTljvW4x13s6br+9YWljt539ErsfkjUSuq7hMS9TH1E/U+UbGTHzERGT8qN+srqq5vIS9napNvopfjejn7t5dXu6dp6v6d+33jYeoe5Sa2YpJn9l79srpi6y3TtvIlMT9MzwzzIO67TOJOTg5Ppjd1JR0fX9ETO1HSUbOMz8zPTMzPTMznDMzP9hn94jb6pS4R92oZKbtuu/Nr4z7nrWNzdpcbtx7+rrUqejOScyJlJj8q+2tjIupy3ed2Llqq0mNfMnG3M2MT81IRFj8ub+O3avbvOTN27pKvjMzMzMzMzMzMzPzMzP9zP6uro3O28be+qtcz8rI+azqq7m8lO+nlKT8qq5p7bepjYSd6ZlKv4zPiebHjn9cj/9a6HerIi8iLHIiaSImRUImL8p76InHbJ6GSdl0dIT6OD2zjjOTmTMzs5OdP+i820jEjKrESdmUREjMMz8zezMzmzMzOTN6zMrcd8fH3K6cb+7JqLjNRE9ErETkT0TrTERETuREREy0TUT8RLRERET/RElETERETUT0TERETcbdyJSUjX+qT8yWhojeTU70TkTETkT0T0RESLIi8iKCJyKCLCIiIiLuRJ9ET0Skr0TLikROS7Ts58RNza/Lbd6YSWqbIi8iIiIiKSIoKCIiLORE1ET0TU3kTESkxERfNT4zPTMzXTMzPDM7PeMz8zPDMzPDM6PDMzO/RE9ETkRET0RERERES5TK2qTUzr7tT/7JyUasMz8zfTPFPTPIOTM8OoZiIiKSIiKCUiXyIiKNMz8zPjMzPzMzOzM4P6e3xnrDi4i6Z42mg9P8Nz4znjOGPDO7OzY6O567q6fJr89dXu+1pYyfS61ES0S0T0TUTEREQ/Mz0zPjMzOjPDMzMzPyIiIiIiIiIiIiIiIiL6OXOJiqeZOjPDozgzOuRE9ET0RETkRESkpETURE9E3kRE1ERP5ERETvMzMzMzMzMzMzMzMzPyIiIiIiIiIiIiIiIiL9h796nZipnYXMq5lKf8vN28rHzs+rj+28uqr+qN/sr6rqj5Xs7qpbr9hb9rzGi4rHTLq3dJfvho91nmaarmbJ7Vhbb+RERERERE9ERNTkRETeld/LjH6p3rR7vblGv9lo94razJvYTM22tLjumd+6j4vqjqSMzKlNfvyq+InlidntScrHdLf8m92enIuYvHaM2qhakiIiIiIiIiIi8iIiIiLumJ+LzqnpntTs3JhakvIiIiIiIiIiIiIiIiL+u9+srozMzrbO3bpcr8nZ2IzJq6rMh864lKfyIiIiIiIiIiIiIiIiJ+Mz8zbzMzOzODMzMzOdNW9DTVSjXVO2OVRIPfl6+H3mmoznS7mXdJT9jn6UvkaofOhG7IicT7mZt3aleqq6ObmWhUbOZV9GnlaXbmR3fHxKvuztnNvazd+di968uMvPRE9ET0TUT0TrTURMS8RE9E/Ui2TUSorURMT8lp9VfYeXjIO8qXpZj+re68rIzc+cm+ysuKntpM+LnojJToS73kRETdY683rTeXPGO6q4c6ePRE9ETElETkRETURMTNzs/NdezM/Mde2sWXu/Mz0zOjMzPTMzPTMzP8dp9prYjZzZTN2otKjedM6kT0RETmRLmEdNTvmL+IrkeUfoRsq0dKf/mI+XnkiKfXSNqmlJTd7d7dm73u/+jO796srtRE9J3ZTpfkTtu3RImiIiIiIiIiIiIiLyIiK+RE9Gr0RHTkR3bEROT6jHxUq1enm7NG2WU2b9mI6J3siqrITNnIhLnKzsyuf33N1sSv2Hp2uuRE9ETkTETkS2S0RIR/dE9EvkRETkSEmERITzMz4zPjMzMzMzMzMzP6mIkmKyeompIqqCgiV/RE9ET0RET0RESkxJTs3dnNrXz++tXt7dyti/RE9ETUm0TkTkTkRMRsMzoz+jODPDPEOjM2PvRE5EnkSUTUTUSkRET8nN2oikrb6antyqmqRNRE9ETkS0T5S0TkRMScOT8zPYMzPDPTrTMzP/mG+Er0ern3TErIlKS8ze6tRGnN/qbO6sS2qbIi8iKSIoKyIieSIiLuRE+ET3S3nUTMfUtORvMz4zPjMzPWMzPTM8PvRE9ETkRETkRLTERITvRE9ETkRETnREnURJTarKvHeYne/LTYnal4WudE9ErkTEbkTpbERJRyIiIiIiIiIiIiLyIiLORE9ETaRETUREvURET9a0+Ur0aqjJSXrHlLT+l395npipfYTrjIhKi97b3MjUzu2OT+qaZos8Mz8zPDPDPoPDOjMzN+Mz8zPjMzPTMzOTMzP9jn6UvkaofOhG7IicT3rriHREnO1JS9lERES/Mz4zPjrDPjMzqjMzPu3bnNro38+Nbt66m7afOD0zPTOjPDPTPDM4ObIigi+CKSKiKCKCInLPRE9ETURET0TpTURETri9yLe2vb+Kb8iqiXe8SU1ETkTETkS0T0REQsIi8iKSKSKiKmKiIiLth5+VfkWpbXfLfFlbS8np++VNrN/6itx9VUl5Ii8iJyIiKCIiJyIiK/RE5ETkTUz0TETExER8Nj8zbDMzazMzOTM+OvMz8zPDMzPjM3OjMzi8Mz8zPDMzPTMzmzM3PqvL67a3vN/dT7zKyqWvRExEvET0TkTkTURESoZiIiKSIiKCUiXyIiJ/RE5ETkRETkRETURMT4mnxImoiomaNXypc4jMMz9WnTPGPDOpN1U7Oty9y6TUy82bT9zoeFTvRE5ETUTUT0TJSURESeRE9Ej0RET0SkR0RHT9jn6UvkaofOhG7IicT5ZyZyWCWiV7KoIiZiL+RE9LjkpITqSbS7pJTIusRLq0r55IT76JpKTt+q5ErcT8TKS+25qLSsTU1E/Z+kSUS56URKTbg988noaoezOrx4g7f7pM1pdkTm1oTeyoRJq6JyfyJoioKyKCuSIiLbtM1O+ny3moSMq5hEr7MzMzuTM7kzPIqjMzOmW8qcU2zbw6O+86VTuvMzMzP7MzPTMzPDMzP8lE5HnM+XTHSs6ntEn+mv67nVv5q9Wc65dbn96G6GfER+rORsaYZETcvvy9rp252ret+XpIj0RERES0pEykTq/0RMT7q7+KvXjUTPTN6klJQiIiIiIiIiIiIiLyIiL9u9+9nnzK3Mfe2rlMj7mn5GzZq2iaRt6mRJX8m56Y3ra4nZS960lLmCIiIpYid6giL5siIibdMz8zPDMzmzPZMzMzP5p996bJpodJScxKlET7Mz0zqzOzmjMzvTMzP8Mzw5PDOTOzM+M4MzPNiE9EjkRKSURES0RK7NrMZLinv69JTd2URGe+t39UjYXnfmTbnXZLbzMzMzMzMzPjPjMzMzP8PDMzMzMzMzPtMzMzPXWao4aVS400P7lkVYbyIiIiIiIiIiIiIiIiIiIi8iIiIiIiIiIiIiIiIiIiIiIiIiIvIiIiKsrd5MR8rU/JTO2MR0jjMz8zMzMzMzMzMzMzP/RERET0RET0RERERERORE5ET0RET0RETkRETyIiIiIiIiIiIiIiIiL+MzMzPTMzPDMzMzMzO0TJ5LTEr430TZvFlKbyItIiIiIiIiIiIiIiKoZiIiKSIiKCUiXyIiKuRE5ET0RETkRES0RETyIiIiIi0iIiIiIiIiLyIiIiIiIiIiIiIiIiKzMzszPjjzkzPJPjMzPTMz0zPzMzMzMzMzM+PyIiIiIiIiIiIiIiIiLyIiIiIiIiIiIiIiIiL8IiIiKSIiiSIiIqoiLOZV9GnlaXbmR3fHxKu/nbWcnW3s5cX+6bielPRE5ETURET0S0S0RKT/RE5ERERETkRERERET6Mz8zOjOTOzO6OTM8PttN9OjGv65IT81JR4s7MzszOzPDPjMzPzMzP/1V9VX1XlX1XVXlVVWfRE9ET0RET0R0SURNSEbL27SPv79KS+5JR0k/MzMzMzMzPjMzPjMzP0RE9ET0REvUS9Sk5ETrSU9ETkRESkRNpERNQvIqwiKyIiKyIiIiIiL5c2yGjDO3M3ONqDk4O3hoxZZlnM72T3bXpEg8PDwzMzPjPzPTMzMzOoZiIiKSIiKCUiXyIiKeMz4zPzMzPjMzODM7PzmTqKmDqXO7OXuTg3fzOjwz3OMzPTMzMzMzPTM6M6Ozq6yqPvkzMzM/MzMzPDPTPDMzMzMzPzMz4zzjMzOzMzMzMzP9jn6UvkaofOhG7IicTdMz8zMzPD7TM6MzOjPOZV9GnlaXbmR3fHxKvLn0SdRESv9ESd1MREQzMzMzMzMzPzMzMzM/NMRE9E3kTkSkSkT0RETzMzMzMzMzMzPzMzMzPkT/xES0Td5ET+tLRLQiIiIiLCIiLyIiIiIiL9hb9rzGi4rHTLq3dJc/MzMzPjMzOjMzPDMzPt395ZW1XO/VWv2qVVXeld/LjH6p3rR7vblGsiIiIiLyIiIiIiIiIiLSIi8iIiIiIiIiIiIiI/MzMzPjMzMzMzMzMzM/Mz4zMzMzMzMzMzMzPDM8OzMzMz87Pq4zOjM8Mz8zejPzPDPDOTMzMiIiIiIiIiIiIiLyIiL+u9+srozMzrbO3bpcovIiIiIiIiIiIiIiIiLqqU5EvURETUT6TERKTPs60zMzMzozPdMzMzPSIiIiLyIiIiIiIiIiIiIi8iIiIiIiIiIiIiLzMzMzMzMzPDMzMzPMPyKyksIiKZIiIioiIiLOZV9GnlaXbmR3fHxKv7q6hMx0zt+aTcyEpKg9Mz8zPDMzPzPTOzMzOMMz0z+DPjPDOjOTMzP+RE9ETkRE3ET0RERETvtOx5mUjYzMT/2ZpERNREtETkTETUT0T0RERMRM9LT0ROvkTkT0REQ7Mz4zMzMzPzMzMzMzOiJpkiIigm8pIpZiIiIvIiIiIiIiLCIiLCIiI9Mz8zM8MzPDMzOzMzPeRE9ETUTETkRES9RETd6k60S0Ssz/RJSUREr+Tt9JTESU3URJ1ESkTDNpOaZzqJ2XPKr3c2asRL9EzUSk3kS96URESoZiIiKSIiKCUiXyIiLfRM5ET0REzkSbzURET5iDyDnTOZO4M75zMzOqMzsz/DMzPTOTgzMzP8raxdq7/e9eXtvFpVs9Mz8zPDMzPjMzMzM8M/Mz0z7DMzPjOjMzMzPzPDMzPjMzMzMzMzMzMvIiIiIiIiIiIiIiIiLeMz8zPTMzMzMzMzMzPvzbSdqn/u1LTY5ElHlERE5ERERET0RETkRE4/MzMzMzMzPzMzMzMzMvIiIiIiIiIiIiIiIiL5qN1+bG3695fc6rRGb+qN/sr6rqj5Xs7qpboiIi8iIiIiIiIiIiIiJPRL9ETEREvkRETURES6bW9tR+m56aSJ1IREg/Mz8zMzMzMzMzMzMzNORERETkRERET0RERPQzMz8zPTMzPTMzMzM8M/MzMzPTMzPjMzMzMzPjMzMzPzMzMzMzMzM9Psfc+be6S8/aToncpIk/MzMzMzM+MzMzMzMzOoZiIiKSIiKCUiXyIiI/MzMzPTMzPTMzMzMzPNPzMzMzMzMzMzMzMzPzMz8zMzMzMzMzMzMzPITUtEj0z8mUTeTURIQ/MzMzMzMzPzMzMzMzM/Mz8zPTMzPDMzMzMzMiIiIiIiIiIvIiIiIiLygiIiIiIrkiIiIiIiLvVV9VX6r1XlVVVVVfU=';
+const MODEL_TOTAL = 1 << 14;
+function levelsToTable(levels) {
+    const w = levels.map(l => 2 ** l);
+    const sum = w.reduce((a, b) => a + b, 0);
+    const freq = w.map(x => Math.max(1, Math.floor(x * MODEL_TOTAL / sum)));
+    let d = MODEL_TOTAL - freq.reduce((a, b) => a + b, 0);
+    const order = freq.map((_, i) => i).sort((i, j) => freq[j] - freq[i] || i - j);
+    for (let k = 0; d !== 0; k = (k + 1) % freq.length) {
+        const j = order[k];
+        if (d > 0) { freq[j]++; d--; } else if (freq[j] > 1) { freq[j]--; d++; }
+    }
+    return makeTable(freq);
+}
+const TEXT_MODEL = (() => {
+    const bytes = Uint8Array.from(atob(TEXT_MODEL_B64), c => c.charCodeAt(0));
+    const nib = i => (bytes[i >> 1] >> (i & 1 ? 0 : 4)) & 15;
+    const o1 = Array.from({ length: 40 }, (_, r) => Array.from({ length: 40 }, (_, j) => nib(r * 40 + j)));
+    const o2 = Array.from({ length: 27 * 26 }, (_, r) =>
+        Array.from({ length: 40 }, (_, j) => j < 27 ? nib(1600 + r * 27 + j) : o1[r % 26 + 1][j]));
+    return { o1: o1.map(levelsToTable), o2: o2.map(levelsToTable) };
+})();
+function modelTable(prev2, prev1) {
+    const a = TEXT_ALPHABET.indexOf(prev2), b = TEXT_ALPHABET.indexOf(prev1);
+    return b >= 1 && b <= 26 && a <= 26 ? TEXT_MODEL.o2[a * 26 + b - 1] : TEXT_MODEL.o1[b];
+}
+const TEXT_MODE_TABLE = makeTable([2, 1, 1, 1, 3]);      // numeric, hex, letters, full, model
+const MODEL_MODE = 4;
+function textCosts(s) {
+    const head = m => Math.log2(TEXT_MODE_TABLE.total / TEXT_MODE_TABLE.freq[m]) + Math.log2(TEXT_MAX);
+    const costs = TEXT_MODES.map((alpha, m) =>
+        [...s].every(c => alpha.includes(c)) ? head(m) + s.length * Math.log2(alpha.length) : Infinity);
+    let bits = head(MODEL_MODE), p2 = ' ', p1 = ' ';
+    for (const c of s) {
+        const t = modelTable(p2, p1), i = TEXT_ALPHABET.indexOf(c);
+        bits += Math.log2(t.total / t.freq[i]);
+        p2 = p1; p1 = c;
+    }
+    costs.push(bits);
+    return costs;
+}
+function pushText(w, s) {
+    const costs = textCosts(s);
+    const m = costs.indexOf(Math.min(...costs));
+    w.symbol(TEXT_MODE_TABLE, m).digit(s.length - 1, TEXT_MAX);
+    if (m < MODEL_MODE) {
+        for (const c of s) w.digit(TEXT_MODES[m].indexOf(c), TEXT_MODES[m].length);
+        return;
+    }
+    let p2 = ' ', p1 = ' ';
+    for (const c of s) { w.symbol(modelTable(p2, p1), TEXT_ALPHABET.indexOf(c)); p2 = p1; p1 = c; }
+}
+function popText(r) {
+    const m = r.symbol(TEXT_MODE_TABLE);
+    const len = Number(r.digit(TEXT_MAX)) + 1;
+    let s = '';
+    if (m < MODEL_MODE) {
+        for (let i = 0; i < len; i++) s += TEXT_MODES[m][Number(r.digit(TEXT_MODES[m].length))];
+        return s;
+    }
+    let p2 = ' ', p1 = ' ';
+    for (let i = 0; i < len; i++) {
+        const c = TEXT_ALPHABET[r.symbol(modelTable(p2, p1))];
+        s += c; p2 = p1; p1 = c;
+    }
+    return s;
+}
+
+// Date: near (15 in 16) + 4,096 days relative to the forge day (-256..+3839), or
+// far (1 in 16) + 65,536 days from 01-01-2025. (v5: 1 flag bit + 12 or 16 bits.)
 const DATE_BEFORE = 256;
+const DATE_NEAR_TABLE = makeTable([15, 1]);
 const forgeDayOf = timestamp => Math.floor((timestamp * 1000 - DATE_EPOCH) / DAY_MS);
 const dateOffset = (v, ctx) => v - ctx.forgeDay + DATE_BEFORE;
 const dateIsNear = (v, ctx) => { const o = dateOffset(v, ctx); return o >= 0 && o < 4096; };
@@ -622,7 +758,7 @@ const TYPES = {
             const v = BigInt(s);
             return v > UINT_MAX ? err(`maximum is ${UINT_MAX}`) : ok(v);
         },
-        bits: uintBits, write: writeUint, read: readUint, format: v => v.toString()
+        read: readUint, push: pushUint, pop: popUint, format: v => v.toString()
     },
     sint: {
         hint: 'Whole number (+/-)', placeholder: 'Whole number, e.g. -42', inputMode: 'text', maxLength: 11,
@@ -632,7 +768,7 @@ const TYPES = {
             const v = BigInt(s);
             return (v > SINT_MAX || v < -SINT_MAX) ? err(`range is -${SINT_MAX} to ${SINT_MAX}`) : ok(v);
         },
-        bits: v => uintBits(zigzag(v)), write: (w, v) => writeUint(w, zigzag(v)), read: r => unzigzag(readUint(r)),
+        read: r => unzigzag(readUint(r)), push: (w, v) => pushUint(w, zigzag(v)), pop: r => unzigzag(popUint(r)),
         format: v => v.toString()
     },
     amount: {
@@ -650,7 +786,7 @@ const TYPES = {
             const cents = (BigInt(m[2]) * 100n + BigInt((m[3] || '').padEnd(2, '0'))) * (m[1] ? -1n : 1n);
             return (cents > SINT_MAX || cents < -SINT_MAX) ? err('amount out of range (max 21.474.836,47)') : ok(cents);
         },
-        bits: v => uintBits(zigzag(v)), write: (w, v) => writeUint(w, zigzag(v)), read: r => unzigzag(readUint(r)),
+        read: r => unzigzag(readUint(r)), push: (w, v) => pushUint(w, zigzag(v)), pop: r => unzigzag(popUint(r)),
         format: formatAmount
     },
     date: {
@@ -666,9 +802,10 @@ const TYPES = {
             const days = (t - DATE_EPOCH) / DAY_MS;
             return (days < 0 || days > 65535) ? err(`range is 01-01-2025 to ${DATE_MAX_TEXT}`) : ok(days);
         },
-        bits: (v, ctx) => dateIsNear(v, ctx) ? 13 : 17,
-        write: (w, v, ctx) => dateIsNear(v, ctx) ? w.write(0, 1).write(dateOffset(v, ctx), 12) : w.write(1, 1).write(v, 16),
         read: (r, ctx) => Number(r.read(1)) ? Number(r.read(16)) : Number(r.read(12)) + ctx.forgeDay - DATE_BEFORE,
+        push: (w, v, ctx) => dateIsNear(v, ctx) ? w.symbol(DATE_NEAR_TABLE, 0).digit(dateOffset(v, ctx), 4096) : w.symbol(DATE_NEAR_TABLE, 1).digit(v, 65536),
+        pop: r => r.symbol(DATE_NEAR_TABLE) ? { far: Number(r.digit(65536)) } : { near: Number(r.digit(4096)) },
+        resolve: (raw, ctx) => 'far' in raw ? raw.far : raw.near + ctx.forgeDay - DATE_BEFORE,
         format: formatDateDays
     },
     text: {
@@ -679,11 +816,11 @@ const TYPES = {
             if (!s) return err('enter some text');
             return s.length > TEXT_MAX ? err(`maximum ${TEXT_MAX} characters`) : ok(s);
         },
-        bits: textBits, write: writeText, read: readText, format: s => s
+        read: readText, push: pushText, pop: popText, format: s => s
     },
     flag: {
         hint: 'Flag (yes)',
-        parse: () => ok(true), bits: () => 0, write() {}, read: () => true, format: () => 'Yes'
+        parse: () => ok(true), read: () => true, push() {}, pop: () => true, format: () => 'Yes'
     }
 };
 
@@ -714,7 +851,7 @@ const FIELDS = [
     { name: 'Date A', type: 'date' },
     { name: 'Date B', type: 'date' }
 ].map((f, code) => ({ ...f, code }));
-if (MARKER_CATALOGUE[FMT.MARKER] !== FIELDS.length) throw new Error('Catalogue size changed: add a new format marker');
+if (V6.CATALOGUE !== FIELDS.length) throw new Error('Catalogue size changed: add a new format version');
 if (STEALTH.VERSIONS[0].catalogue !== FIELDS.length) throw new Error('Catalogue size changed: add a new stealth version');
 
 // Which fields are present, as one number (combinatorial number system):
@@ -737,8 +874,55 @@ function setUnrank(rank, n, size) {
     }
     return codes;
 }
-const fieldsBits = (entries, ctx) =>
-    setBits(entries.length, FIELDS.length) + entries.reduce((sum, e) => sum + TYPES[e.field.type].bits(e.value, ctx), 0);
+/* ---------------- v6 body ----------------
+ * Reading order: [key index (stealth only)], field count, field set, values in catalogue
+ * order, and last the timestamp, which is what is left (it is where encoding starts).
+ * Dates are stored relative to the forge day, so they are resolved after the timestamp.
+ * Fit is checked as if forged at the last second of the range: encoding only grows with
+ * its starting value, so a set that fits then fits at any time, and the check does not
+ * change from one second to the next. */
+function fieldsWriter(entries, ctx, indexVal = null) {
+    entries = [...entries].sort((a, b) => a.field.code - b.field.code);
+    const w = new AnsWriter();
+    if (indexVal !== null) w.digit(indexVal, INDEX_LIMIT);
+    w.digit(entries.length, V6.COUNT_RADIX).digit(setRank(entries.map(e => e.field.code)), binom(V6.CATALOGUE, entries.length));
+    for (const { field, value } of entries) TYPES[field.type].push(w, value, ctx);
+    return w;
+}
+function valueBits(field, value, ctx) {
+    const w = new AnsWriter();
+    TYPES[field.type].push(w, value, ctx);
+    return w.bits;
+}
+const LAST_SECOND = BigInt(V6.TIME_RANGE - 1);
+const HEADER_BITS = Math.log2(V6.TIME_RANGE) + Math.log2(V6.COUNT_RADIX);
+const timeOffset = timestamp => {
+    const t = timestamp - V6.TIME_EPOCH;
+    if (t < 0 || t >= V6.TIME_RANGE) throw new RangeError('The device clock is outside 2025-2099.');
+    return BigInt(t);
+};
+const v6N = profile => (1n << BigInt((profile.bytes - 2) * 8 - V6.SEAL_BITS)) / INDEX_LIMIT;
+const stealthPtBits = profile => (STEALTH.SIZES[profile.id].fit - STEALTH_FRAME) * 8;
+// Limit for the body without the stealth index digit.
+const fieldsLimit = (profile, stealth) => stealth ? (1n << BigInt(stealthPtBits(profile))) / INDEX_LIMIT : v6N(profile);
+const fieldsFit = (writer, profile, stealth) => writer.value(LAST_SECOND) < fieldsLimit(profile, stealth);
+// For the meter: exact fit, plus bits used and available for the fields (fractional).
+function measureFields(entries, ctx, profile, stealth) {
+    const x = fieldsWriter(entries, ctx).value(LAST_SECOND);
+    const limit = fieldsLimit(profile, stealth);
+    return { fits: x < limit, used: Math.max(0, log2Big(x + 1n) - HEADER_BITS), cap: log2Big(limit) - HEADER_BITS };
+}
+function decodeBodyV6(r, catalogue) {
+    const count = Number(r.digit(V6.COUNT_RADIX));
+    if (count > catalogue) throw new Error('Invalid field set');
+    const codes = setUnrank(Number(r.digit(binom(catalogue, count))), count, catalogue);
+    const raw = codes.map(code => [FIELDS[code], TYPES[FIELDS[code].type].pop(r)]);
+    if (r.x >= BigInt(V6.TIME_RANGE)) throw new Error('Invalid timestamp');
+    const timestamp = V6.TIME_EPOCH + Number(r.x);
+    const ctx = { forgeDay: forgeDayOf(timestamp) };
+    const fields = raw.map(([field, v]) => ({ field, value: TYPES[field.type].resolve ? TYPES[field.type].resolve(v, ctx) : v }));
+    return { timestamp, fields };
+}
 
 /* ---------------- Index packing ---------------- */
 
@@ -792,18 +976,6 @@ async function indexMask(seal) {
     return bytesToBig(h.slice(0, 4));
 }
 
-function encodeFields(timestamp, entries, profile) {
-    entries = [...entries].sort((a, b) => a.field.code - b.field.code);
-    const ctx = { forgeDay: forgeDayOf(timestamp) };
-    const w = new BitWriter().write(timestamp, FMT.TIME_BITS).write(entries.length, FMT.COUNT_BITS);
-    w.write(setRank(entries.map(e => e.field.code)), setBits(entries.length, FIELDS.length));
-    for (const { field, value } of entries) TYPES[field.type].write(w, value, ctx);
-    const used = w.bits - FMT.TIME_BITS - FMT.COUNT_BITS;
-    if (used > profile.fieldBits) throw new RangeError('Fields do not fit');
-    w.write(0, profile.bodyBits - w.bits);                                       // zero padding
-    return w.value;
-}
-
 function decodeFields(body, profile, marker = FMT.MARKER, size = MARKER_CATALOGUE[marker]) {
     const r = new BitReader(body, profile.bodyBits);
     const timestamp = Number(r.read(FMT.TIME_BITS));
@@ -818,36 +990,65 @@ function decodeFields(body, profile, marker = FMT.MARKER, size = MARKER_CATALOGU
     return { timestamp, fields };
 }
 
+/* ---------------- v6 token ---------------- */
+
+async function deriveKeysV6(seed, index) {
+    const hkdf = await stretchSeed(seed, ENCODER.encode(V6.KDF_SALT_PREFIX + index));
+    return { mac: await hmacSubKey(hkdf, 'aegis/v6/mac'), enc: await hmacSubKey(hkdf, 'aegis/v6/enc') };
+}
+async function sealV6(macKey, profile, indexVal, body) {
+    const width = Math.ceil(bitLength(v6N(profile) - 1n) / 8);
+    const msg = concatBytes(ENCODER.encode('aegis/v6'), [profile.bytes], bigToBytes(indexVal, 4), bigToBytes(body, width));
+    return bytesToBig(new Uint8Array(await crypto.subtle.sign('HMAC', macKey, msg)).slice(0, V6.SEAL_BITS / 8));
+}
+const keystreamV6 = (encKey, seal, N) => bodyKeystream(encKey, seal, { bodyBits: bitLength(N) + 128 });
+async function indexMaskV6(seal) {
+    const h = await crypto.subtle.digest('SHA-256', concatBytes(ENCODER.encode('aegis/v6/index'), bigToBytes(seal, V6.SEAL_BITS / 8)));
+    return bytesToBig(new Uint8Array(h)) % INDEX_LIMIT;
+}
+
 async function buildToken({ seed, index, timestamp, entries, profile }) {
+    const w = fieldsWriter(entries, { forgeDay: forgeDayOf(timestamp) });
+    if (!fieldsFit(w, profile, false)) throw new RangeError('Fields do not fit');
+    const N = v6N(profile);
+    const body = w.value(timeOffset(timestamp));
     const indexVal = packIndex(index);
-    const body = encodeFields(timestamp, entries, profile);
-    const keys = await deriveKeys(seed, index);
-    const seal = await computeSeal(keys.mac, indexVal, body, profile);
-    const ciphertext = body ^ await bodyKeystream(keys.enc, seal, profile);
-    const maskedIndex = indexVal ^ await indexMask(seal);
-    const w = new BitWriter()
-        .write(FMT.MARKER, FMT.MARKER_BITS).write(maskedIndex, FMT.INDEX_BITS)
-        .write(ciphertext, profile.bodyBits).write(seal, FMT.SEAL_BITS);
+    const keys = await deriveKeysV6(seed, index);
+    const seal = await sealV6(keys.mac, profile, indexVal, body);
+    const ciphertext = (body + await keystreamV6(keys.enc, seal, N)) % N;
+    const masked = (indexVal + await indexMaskV6(seal)) % INDEX_LIMIT;
+    const T = ((masked * N + ciphertext) << BigInt(V6.SEAL_BITS)) | seal;
     const bytes = new Uint8Array(profile.bytes);
-    bytes.set(bigToBytes(w.value, profile.preCrcBytes));
-    const crc = calcCRC16(bytes.subarray(0, profile.preCrcBytes));
+    bytes.set(bigToBytes(T, profile.preCrcBytes));
+    const crc = calcCRC16(bytes.subarray(0, profile.preCrcBytes)) ^ V6.CRC_XOR;
     bytes[profile.bytes - 2] = crc >> 8;
     bytes[profile.bytes - 1] = crc & 0xFF;
     return bytesToHex(bytes);
 }
 
-// Seedless part of decoding: CRC check and index recovery.
+// Seedless part of decoding: CRC check (its constant tells the version) and index recovery.
 async function parseToken(bytes, profile) {
     const n = profile.bytes;
     const crc = calcCRC16(bytes.subarray(0, profile.preCrcBytes));
-    if (crc !== ((bytes[n - 2] << 8) | bytes[n - 1])) return { crcOk: false };
+    const stored = (bytes[n - 2] << 8) | bytes[n - 1];
+    if ((crc ^ V6.CRC_XOR) === stored) {
+        const T = bytesToBig(bytes.subarray(0, profile.preCrcBytes));
+        const N = v6N(profile);
+        const seal = T & ((1n << BigInt(V6.SEAL_BITS)) - 1n);
+        const rest = T >> BigInt(V6.SEAL_BITS);
+        const masked = rest / N;
+        const indexVal = masked < INDEX_LIMIT ? (masked + INDEX_LIMIT - await indexMaskV6(seal)) % INDEX_LIMIT : null;
+        return { crcOk: true, version: 6, supported: true, profile, indexVal, index: indexVal === null ? null : unpackIndex(indexVal), ciphertext: rest % N, seal };
+    }
+    if (crc !== stored) return { crcOk: false };
+    // v5: marker | masked index | ciphertext | seal
     const r = new BitReader(bytesToBig(bytes.subarray(0, profile.preCrcBytes)), profile.preCrcBytes * 8);
     const marker = Number(r.read(FMT.MARKER_BITS));
     const maskedIndex = r.read(FMT.INDEX_BITS);
     const ciphertext = r.read(profile.bodyBits);
     const seal = r.read(FMT.SEAL_BITS);
     const indexVal = maskedIndex ^ await indexMask(seal);
-    return { crcOk: true, profile, marker, indexVal, index: unpackIndex(indexVal), ciphertext, seal };
+    return { crcOk: true, version: 5, supported: !!MARKER_CATALOGUE[marker], profile, marker, indexVal, index: unpackIndex(indexVal), ciphertext, seal };
 }
 
 /* ---------------- Stealth tokens ---------------- */
@@ -871,19 +1072,27 @@ const randomInt = n => crypto.getRandomValues(new Uint32Array(1))[0] % n;   // n
 
 async function buildStealthToken({ seed, index, timestamp, entries, profile }) {
     const size = STEALTH.SIZES[profile.id];
-    const needed = Math.ceil((STEALTH_OVERHEAD_BITS + fieldsBits(entries, { forgeDay: forgeDayOf(timestamp) })) / 8);
-    if (needed > size.fit) throw new RangeError('Fields do not fit');
+    const ctx = { forgeDay: forgeDayOf(timestamp) };
+    if (!fieldsFit(fieldsWriter(entries, ctx), profile, true)) throw new RangeError('Fields do not fit');
+    const plaintext = fieldsWriter(entries, ctx, packIndex(index)).value(timeOffset(timestamp));
+    const needed = STEALTH_FRAME + Math.ceil(bitLength(plaintext) / 8);
     const length = size.pad ? Math.max(needed, STEALTH_MIN_BYTES) + randomInt(size.pad + 1) : size.fit;
     const salt = crypto.getRandomValues(new Uint8Array(STEALTH.SALT_BYTES));
-    const keys = (await stealthKeys(seed, salt))[0];
-    const { ptBits, body } = stealthLayout(length);
-    const plaintext = (packIndex(index) << BigInt(body.bodyBits)) | encodeFields(timestamp, entries, body);
+    const keys = (await stealthKeys(seed, salt))[0];                        // newest version
+    const ptBits = (length - STEALTH_FRAME) * 8;
     const seal = await stealthSeal(keys, salt, length, plaintext, ptBits);
     const ciphertext = plaintext ^ await bodyKeystream(keys.enc, seal, { bodyBits: ptBits });
     return bytesToHex(concatBytes(salt, bigToBytes(seal, STEALTH.SEAL_BYTES), bigToBytes(ciphertext, ptBits / 8)));
 }
 
 function decodeStealthPlaintext(plaintext, layout, ver) {
+    if (ver.v === 2) {
+        try {
+            const r = new AnsReader(plaintext);
+            const index = unpackIndex(r.digit(INDEX_LIMIT));
+            return { index, ...decodeBodyV6(r, ver.catalogue) };
+        } catch { return null; }
+    }
     const index = unpackIndex(plaintext >> BigInt(layout.body.bodyBits));
     if (!index) return null;
     try {
@@ -905,20 +1114,24 @@ async function verifyStealth(bytes, seed) {
     const sealHex = STEALTH.SALT_BYTES * 2, ctHex = sealHex + STEALTH.SEAL_BYTES * 2;
     const nibble = pos => parseInt(bytesToHex(bytes.subarray(pos >> 1, (pos >> 1) + 1))[pos & 1], 16);
 
-    for (const keys of await stealthKeys(seed, salt)) {
+    const versions = await Promise.all((await stealthKeys(seed, salt)).map(async keys => {
         const ks0 = await bodyKeystream(keys.enc, seal0, { bodyBits: layout.ptBits });
-        const pt0 = ct ^ ks0;
         const check = async (seal, pt, fix) => {
             if (await stealthSeal(keys, salt, length, pt, layout.ptBits) !== seal) return null;
             const r = decodeStealthPlaintext(pt, layout, keys.ver);
             return r && { ...r, fix };
         };
+        return { keys, pt0: ct ^ ks0, check };
+    }));
+    for (const { pt0, check } of versions) {
         const exact = await check(seal0, pt0, null);
         if (exact) return exact;
+    }
 
-        // Candidate single-character fixes: [position, delta]
-        const tries = [];
-        for (let pos = sealHex; pos < length * 2; pos++) for (let x = 1; x < 16; x++) tries.push([pos, x]);
+    // Candidate single-character fixes: [position, delta]
+    const tries = [];
+    for (let pos = sealHex; pos < length * 2; pos++) for (let x = 1; x < 16; x++) tries.push([pos, x]);
+    for (const { keys, pt0, check } of versions) {
         for (let i = 0; i < tries.length; i += 128) {
             const found = (await Promise.all(tries.slice(i, i + 128).map(async ([pos, x]) => {
                 const fix = { pos, from: nibble(pos), to: nibble(pos) ^ x };
@@ -935,6 +1148,13 @@ async function verifyStealth(bytes, seed) {
 }
 
 async function verifyToken(parsed, seed) {
+    if (parsed.version === 6) {
+        const N = v6N(parsed.profile);
+        const keys = await deriveKeysV6(seed, parsed.index);
+        const body = ((parsed.ciphertext - await keystreamV6(keys.enc, parsed.seal, N)) % N + N) % N;
+        if (await sealV6(keys.mac, parsed.profile, parsed.indexVal, body) !== parsed.seal) return null;
+        try { return decodeBodyV6(new AnsReader(body), V6.CATALOGUE); } catch { return null; }
+    }
     const keys = await deriveKeys(seed, parsed.index);
     const body = parsed.ciphertext ^ await bodyKeystream(keys.enc, parsed.seal, parsed.profile);
     if (await computeSeal(keys.mac, parsed.indexVal, body, parsed.profile) !== parsed.seal) return null;
@@ -1085,26 +1305,28 @@ function rowParse(r) {
     return TYPES[r.field.type].parse(r.input ? r.input.value : '');
 }
 const nowCtx = () => ({ forgeDay: forgeDayOf(Math.floor(Date.now() / 1000)) });
-function rowBits(r, ctx) {
-    const p = rowParse(r);
-    return p.ok ? TYPES[r.field.type].bits(p.value, ctx) : null;
+// Bits shown with one decimal; "used" never reads above "available" when it fits, nor at or below it when it does not.
+function bitsText(m) {
+    const cap = Math.floor(m.cap * 10) / 10;
+    let used = Math.ceil(m.used * 10) / 10;
+    used = m.fits ? Math.min(used, cap) : Math.max(used, cap + 0.1);
+    return [used.toFixed(1), cap.toFixed(1)];
 }
 
 function updateMeter() {
     const ctx = nowCtx();
-    const listBits = setBits(rows.length, FIELDS.length);
-    let used = listBits;
+    const entries = [];
     for (const r of rows) {
-        const b = rowBits(r, ctx);
-        r.bitsEl.textContent = b === null ? '— bits' : `${b} bits`;
-        if (b !== null) used += b;
+        const p = rowParse(r);
+        if (p.ok) entries.push({ field: r.field, value: p.value });
+        r.bitsEl.textContent = p.ok ? `${Math.round(valueBits(r.field, p.value, ctx))} bits` : '— bits';
     }
-    const max = fieldMax(activeProfile);
-    const over = used > max;
-    $('meter').classList.toggle('over', over);
-    $('meterFill').style.width = Math.min(100, used / max * 100) + '%';
-    $('meterText').replaceChildren(`${used} / ${max} bits` + (over ? ' (too much)' : ''));
-    if (rows.length) $('meterText').append(el('span', ` · list ${listBits}`, 'meter-extra'));
+    const m = measureFields(entries, ctx, activeProfile, stealthOn);
+    const [used, max] = bitsText(m);
+    $('meter').classList.toggle('over', !m.fits);
+    $('meterFill').style.width = Math.min(100, m.used / m.cap * 100) + '%';
+    $('meterText').replaceChildren(`${used} / ${max}`, el('span', ' bits' + (m.fits ? '' : ' (too much)'), 'meter-unit'));
+    if (rows.length) $('meterText').append(el('span', ` · list ${Math.round(Math.log2(binom(V6.CATALOGUE, rows.length)))}`, 'meter-extra'));
     if (stealthOn) $('meterText').append(el('span', ' · stealth', 'meter-extra'));
     $('addFieldBtn').disabled = rows.length >= FMT.MAX_FIELDS || rows.length >= FIELDS.length;
     if (!rows.length && !$('fieldList').querySelector('.fields-empty')) {
@@ -1279,11 +1501,15 @@ async function generate() {
         entries.push({ field: r.field, value: p.value });
     }
     const timestamp = Math.floor(Date.now() / 1000);
-    const used = fieldsBits(entries, { forgeDay: forgeDayOf(timestamp) });
     const profile = activeProfile;
     const stealth = stealthOn;
-    const max = fieldMax(profile);
-    if (used > max) problems.push([null, `The fields need ${used} of ${max} bits. Remove or shorten a field, or pick a larger card type.`]);
+    if (timestamp < V6.TIME_EPOCH || timestamp >= V6.TIME_EPOCH + V6.TIME_RANGE) {
+        problems.push([null, 'The device clock must be set between 2025 and 2099.']);
+    } else {
+        const m = measureFields(entries, { forgeDay: forgeDayOf(timestamp) }, profile, stealth);
+        const [used, max] = bitsText(m);
+        if (!m.fits) problems.push([null, `The fields need ${used} of ${max} bits. Remove or shorten a field, or pick a larger card type.`]);
+    }
 
     if (problems.length) {
         problems.forEach(([input]) => input && markField(input, true));
@@ -1343,7 +1569,7 @@ async function detectIndexText(hex) {
     const profile = profileByHexLen(hex.length);
     if (!profile) return 'NONE';
     const parsed = await parseToken(hexToBytes(hex), profile);
-    return parsed.crcOk && MARKER_CATALOGUE[parsed.marker] && parsed.index ? parsed.index : 'NONE';
+    return parsed.crcOk && parsed.supported && parsed.index ? parsed.index : 'NONE';
 }
 
 async function verify() {
@@ -1366,7 +1592,7 @@ async function verify() {
     } else if (profile) {
         const parsed = await parseToken(bytes, profile);
         if (!parsed.crcOk) stdError = 'Checksum failed: a character is mistyped or damaged.';
-        else if (!MARKER_CATALOGUE[parsed.marker]) stdError = `Unsupported token format (v${parsed.marker}).`;
+        else if (!parsed.supported) stdError = `Unsupported token format (v${parsed.marker}).`;
         else if (!parsed.index) stdError = 'The key index in this token is invalid.';
         else std = { parsed };
     } else {
