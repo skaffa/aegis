@@ -314,6 +314,8 @@
                     <div class="adv-grid">
                         <div class="lbl" id="optKdfLabel">Key stretching</div>
                         <div><div class="seg" id="optKdf" role="radiogroup" aria-labelledby="optKdfLabel" aria-describedby="optKdfHint"></div><p class="adv-hint" id="optKdfHint"></p></div>
+                        <div class="lbl" id="optHashLabel">PBKDF2 hash</div>
+                        <div><div class="seg" id="optHash" role="radiogroup" aria-labelledby="optHashLabel" aria-describedby="optHashHint"></div><p class="adv-hint" id="optHashHint"></p></div>
                         <div class="lbl" id="optEcLabel">Error correction</div>
                         <div><div class="seg" id="optEc" role="radiogroup" aria-labelledby="optEcLabel" aria-describedby="optEcHint"></div><p class="adv-hint" id="optEcHint"></p></div>
                         <div class="lbl" id="optSealLabel">Seal</div>
@@ -383,6 +385,18 @@
                 <button type="button" class="btn-primary" id="verBtn">Verify</button>
             </div>
             <p class="hint">Spaces, dashes and line breaks are ignored. Standard, stealth and older tokens are recognised automatically.</p>
+            <div class="adv">
+                <button type="button" class="adv-toggle" id="verAdvBtn" aria-expanded="false" aria-controls="verAdvPanel">
+                    <svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg>Advanced<span class="adv-sum" id="verAdvSum"></span>
+                </button>
+                <div id="verAdvPanel" hidden>
+                    <div class="adv-grid">
+                        <div class="lbl" id="optMinSealLabel">Minimum seal</div>
+                        <div><div class="seg" id="optMinSeal" role="radiogroup" aria-labelledby="optMinSealLabel" aria-describedby="optMinSealHint"></div><p class="adv-hint" id="optMinSealHint"></p></div>
+                    </div>
+                    <div class="adv-foot"><p class="adv-note">Saved in this browser: it applies to every token you check here.</p></div>
+                </div>
+            </div>
         </div>
         <div class="panel result" id="verOutput" aria-live="polite"></div>
     </section>
@@ -418,16 +432,17 @@
             <h3>Stealth</h3>
             <p>A stealth token has no marker, no checksum and no readable index. Every byte is random or derived from the seed, so without the seed nobody, not even a custom tool, can tell it from random data. MIFARE tokens stay 96 characters (241.8 bits for fields); sticker tokens are only as long as the data needs, plus a random extra. Decode recognises them once the seed is entered. A typo is then repaired and reported if it is a single character outside the first 8; the key index appears only after verifying.</p>
             <h3>Advanced settings</h3>
-            <p>Under Advanced on the Encode side. The defaults give the tokens described above. Any other choice is stored in the token (4.7 bits), so Decode needs nothing else, but copies of this page from before v8 cannot verify such a token.</p>
+            <p>Under Advanced on the Encode side. The defaults give the tokens described above. Any other choice is stored in the token (5.5 bits), so Decode needs nothing else, but copies of this page from before v8 cannot verify such a token.</p>
             <dl>
-                <div><dt>Key stretching</dt><dd>PBKDF2 with 600,000 rounds (the default), with 2,400,000 rounds (4 times the work to guess the seed), or scrypt with 32 MB of memory per try (far more costly on graphics cards and custom chips). A seed is only as hard to guess as the weakest stretching any of its tokens used</dd></div>
-                <div><dt>Error correction</dt><dd>Strong replaces the checksum with 7 check characters (sticker: 9) that repair any 2 wrong characters, even without the seed. Other damage passes the check about 1 in 268 million times (sticker: 1 in 69 billion); with 3 or more wrong characters a repair may be suggested that the seal then rejects. Costs 20.4 bits (sticker: 27.0); not for stealth tokens</dd></div>
-                <div><dt>Seal</dt><dd>32, 48 (the default) or 64 bits: about 4.3 billion, 2.8 × 10¹⁴ or 1.8 × 10¹⁹ tries to forge a token by guessing. The length is stored in the token, so a forger can choose it too: Decode names any seal other than 48 bits and flags a 32-bit one</dd></div>
+                <div><dt>Key stretching</dt><dd>PBKDF2 with 600,000 rounds (the default) or 2,400,000 (4 times the work to guess the seed), with SHA-256 (the default) or SHA-512, whose rounds cost graphics cards about 2.7 times as much and are slower here too; or scrypt with 32 MB of memory per try (far more costly on graphics cards and custom chips). A seed is only as hard to guess as the weakest stretching any of its tokens used</dd></div>
+                <div><dt>Error correction</dt><dd>Strong replaces the checksum with 7 check characters (sticker: 9) that repair any 2 wrong characters, even without the seed. Other damage passes the check about 1 in 268 million times (sticker: 1 in 69 billion); with 3 or more wrong characters a repair may be suggested that the seal then rejects. Costs 21.2 bits (sticker: 27.8); not for stealth tokens</dd></div>
+                <div><dt>Seal</dt><dd>32, 48 (the default) or 64 bits: about 4.3 billion, 2.8 × 10¹⁴ or 1.8 × 10¹⁹ tries to forge a token by guessing. The length is stored in the token, so a forger can choose a short one too: that is what Minimum seal is for</dd></div>
                 <div><dt>Key index</dt><dd>4, 6 (the default) or 8 characters</dd></div>
+                <div><dt>Minimum seal</dt><dd>Under Advanced on the Decode side, saved in this browser: the shortest seal Decode accepts. 48 bits by default; 32 also accepts 32-bit seals, 24 also the 44-character tokens of the first version, 64 only 64-bit seals. A refused token says why, and so does a token accepted only because the minimum is lower</dd></div>
             </dl>
-            <p>A stealth token cannot show its settings, so Decode tries each key stretching in turn, which makes verifying slower. A stealth token with a 32-bit seal is not repaired when mistyped.</p>
+            <p>A stealth token cannot show its settings, so Decode tries each key stretching in turn, which makes verifying slower; with a wrong seed it tries them all, which takes a few seconds. A stealth token with a 32-bit seal is not repaired when mistyped.</p>
             <h3>Older tokens</h3>
-            <p>Tokens from before v7 (standard v5 and v6, stealth v1 and v2), and 44-character tokens from the first version of the page, can still be verified.</p>
+            <p>Tokens from before v7 (standard v5 and v6, stealth v1 and v2) can still be verified, and so can 44-character tokens from the first version of the page once Minimum seal is set to 24 bits.</p>
             <p style="margin-top: 20px"><button type="button" class="btn-line" id="helpClose">Close</button></p>
         </div>
     </dialog>
@@ -550,9 +565,11 @@ const STEALTH_FRAME = STEALTH.SALT_BYTES + STEALTH.SEAL_BYTES;
  * index length; error correction does not apply). Frame: salt (32 bits), seal (32, 48 or 64),
  * ciphertext. Plaintext: one integer from the entropy coder: index length (1 of 3), key index,
  * then the v7 body. Keys: the chosen stretch of the seed (salt "aegis-crypto-forge/stealth/" +
- * the token's salt for PBKDF2 600k, else with the stretch's name in between), HKDF "aegis/s4/...";
+ * the token's salt for the standard stretch, else with the stretch's name in between), HKDF "aegis/s4/...";
  * the seal covers the settings. Nothing in the token says which stretch or seal size: the decoder
- * tries each (the standard stretch first). A sticker token is as long as its data needs plus
+ * tries each (the standard stretch first, then the others cheapest first). A token with another
+ * stretch than the standard one never passes a seedless check: it is made again with a new salt
+ * when it would (see passesSeedlessCheck). A sticker token is as long as its data needs plus
  * 0-16 random bytes; every field combination fits with every setting (186-192 bytes before the
  * random part, by setting). */
 const STEALTH_V4 = { SIZES: { classic: { fit: 48, pad: 0 }, sticker: { fit: 192, pad: 16 } } };   // fit: the largest
@@ -565,18 +582,31 @@ let stealthOn = false;
 /* Advanced settings (Encode > Advanced). The defaults (the first of each) give a v7 token or a
  * stealth v3 token; any other choice gives a v8 token or a stealth v4 token, which carries the
  * choice so that Decode needs nothing extra. */
-const KDFS = [                                          // key stretching of the seed
-    { name: 'PBKDF2', label: 'pbkdf2-600k', iterations: FMT.KDF_ITERATIONS },      // PBKDF2-SHA256
-    { name: 'PBKDF2 ×4', label: 'pbkdf2-2400k', iterations: 2400000 },
-    { name: 'scrypt', label: 'scrypt-32m', scrypt: { N: 32768, r: 8, p: 1 } }        // 32 MiB per try
+const KDFS = [                                          // key stretching of the seed; the order is part of the format
+    { name: 'PBKDF2', label: 'pbkdf2-600k', hash: 'SHA-256', iterations: FMT.KDF_ITERATIONS },
+    { name: 'PBKDF2 ×4', label: 'pbkdf2-2400k', hash: 'SHA-256', iterations: 2400000 },
+    { name: 'scrypt', label: 'scrypt-32m', scrypt: { N: 32768, r: 8, p: 1 } },       // 32 MiB per try
+    { name: 'PBKDF2-SHA512', label: 'pbkdf2-sha512-600k', hash: 'SHA-512', iterations: FMT.KDF_ITERATIONS },
+    { name: 'PBKDF2-SHA512 ×4', label: 'pbkdf2-sha512-2400k', hash: 'SHA-512', iterations: 2400000 }
 ];
+// The form shows rounds and hash apart: kdf = rounds + 3 * hash for PBKDF2 (rounds 0 or 1; hash 0 =
+// SHA-256, 1 = SHA-512), 2 for scrypt, whose own PBKDF2 steps are always SHA-256 (RFC 7914).
+const stretchOf = kdf => kdf === 2 ? 2 : kdf % 3, hashOf = kdf => kdf >= 3 ? 1 : 0;
+const kdfOf = (stretch, hash) => stretch === 2 ? 2 : stretch + 3 * hash;
+// Stealth decoding tries the stretchings cheapest first (Chromium: 0.13, 0.3, 0.33, 0.5 and 1.5 s).
+const STEALTH_KDF_ORDER = [0, 2, 3, 1, 4];
 const EC_MODES = ['Standard', 'Strong'];               // error correction (standard tokens only)
 const SEAL_SIZES = [48, 32, 64];                       // seal bits
 const INDEX_SIZES = [6, 4, 8];                         // key index characters
+// Decode > Advanced: the shortest seal Decode accepts (24 lets legacy v2 tokens through), saved in this browser.
+const MIN_SEALS = [24, 32, 48, 64], DEFAULT_MIN_SEAL = 48;
+let minSeal = DEFAULT_MIN_SEAL;
+try { const saved = Number(localStorage.getItem('aegis-min-seal')); if (MIN_SEALS.includes(saved)) minSeal = saved; } catch {}
 const DEFAULT_SETTINGS = Object.freeze({ kdf: 0, ec: 0, seal: 0, idx: 0 });   // option numbers
 let settings = { ...DEFAULT_SETTINGS };
 const isDefault = s => !s.kdf && !s.ec && !s.seal && !s.idx;
-const comboOf = s => s.kdf * 9 + s.seal * 3 + s.idx;  // 0-26 (ec apart); 0 = the defaults
+const COMBOS = KDFS.length * SEAL_SIZES.length * INDEX_SIZES.length;   // 45 (ec apart)
+const comboOf = s => s.kdf * 9 + s.seal * 3 + s.idx;  // 0-44 (ec apart); 0 = the defaults
 const settingsOfCombo = (c, ec) => ({ kdf: Math.floor(c / 9), seal: Math.floor(c / 3) % 3, idx: c % 3, ec });
 const indexLimitOf = s => 36n ** BigInt(INDEX_SIZES[s.idx]);
 const sealBitsOf = s => SEAL_SIZES[s.seal];
@@ -1251,7 +1281,7 @@ async function stretchSeed(seed, salt, kdf = KDFS[0]) {
     if (kdf.scrypt) master = await scrypt(pass, salt, kdf.scrypt);
     else {
         const password = await crypto.subtle.importKey('raw', pass, 'PBKDF2', false, ['deriveBits']);
-        master = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: kdf.iterations }, password, 256);
+        master = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: kdf.hash, salt, iterations: kdf.iterations }, password, 256);
     }
     return crypto.subtle.importKey('raw', master, 'HKDF', false, ['deriveKey']);
 }
@@ -1370,7 +1400,7 @@ async function indexMaskV6(seal) {
 async function splitToken(version, Y, N, maskOf, profile) {
     const seal = Y & ((1n << 48n) - 1n), rest = Y >> 48n, masked = rest / N;
     const indexVal = masked < INDEX_LIMIT ? (masked + INDEX_LIMIT - await maskOf(seal)) % INDEX_LIMIT : null;
-    return { crcOk: true, version, supported: true, profile, indexVal, index: indexVal === null ? null : unpackIndex(indexVal), ciphertext: rest % N, seal };
+    return { crcOk: true, version, supported: true, profile, sealBits: 48, indexVal, index: indexVal === null ? null : unpackIndex(indexVal), ciphertext: rest % N, seal };
 }
 
 /* ---------------- BCH code (v8 strong error correction) ----------------
@@ -1522,11 +1552,11 @@ async function buildToken({ seed, index, timestamp, entries, profile, settings: 
  *             sticker 51), so one wrong character never turns a v7 token into a v8 one or back
  *   strong    error correction: Y in hex, then the BCH check characters (7, sticker 9)
  * Y = code * Q + (maskedIndex * N + ciphertext) * 2^S + seal. The code says which settings were
- * used: 26 choices with standard error correction, 27 with strong, all equally likely (4.7 or 4.8
- * bits). Q = floor(room for Y / choices), S = seal bits, N = floor(Q / (36^k * 2^S)) for a
- * k-character index. Keys: the chosen stretch of the seed, salt "aegis-crypto-forge/v8/" + kdf +
- * "/" + index, split with HKDF per setting; the seal covers the settings, length, index and body.
- * Body, ciphertext and index mask as in v7. */
+ * used: 44 choices with standard error correction (5 stretchings x 3 seals x 3 index lengths, less
+ * the defaults), 45 with strong, all equally likely (5.5 bits). Q = floor(room for Y / choices),
+ * S = seal bits, N = floor(Q / (36^k * 2^S)) for a k-character index. Keys: the chosen stretch of
+ * the seed, salt "aegis-crypto-forge/v8/" + kdf + "/" + index, split with HKDF per setting; the
+ * seal covers the settings, length, index and body. Body, ciphertext and index mask as in v7. */
 const V8 = {
     R: { classic: 36n, sticker: 51n },                    // tools/choose-check.js
     KDF_SALT_PREFIX: 'aegis-crypto-forge/v8/'
@@ -1536,7 +1566,7 @@ function v8Room(profile, strong) {                        // how many values Y c
     return ((1n << BigInt(profile.bytes * 8)) - 1n - V8.R[profile.id]) / V7.CHECK[profile.id].m + 1n;
 }
 function v8Layout(profile, s) {
-    const strong = s.ec === 1, codes = strong ? 27 : 26;
+    const strong = s.ec === 1, codes = strong ? COMBOS : COMBOS - 1;
     const Q = v8Room(profile, strong) / BigInt(codes), S = sealBitsOf(s), IDX = indexLimitOf(s);
     return { strong, codes, Q, S, IDX, N: Q / (IDX << BigInt(S)), code: comboOf(s) - (strong ? 0 : 1) };
 }
@@ -1573,13 +1603,13 @@ async function buildTokenV8({ seed, index, timestamp, entries, profile, settings
 }
 // Settings, index, ciphertext and seal of a v8 integer Y (seedless), or null if no settings match.
 async function splitV8(Y, strong, profile) {
-    const codes = strong ? 27 : 26, Q = v8Room(profile, strong) / BigInt(codes), code = Y / Q;
+    const codes = strong ? COMBOS : COMBOS - 1, Q = v8Room(profile, strong) / BigInt(codes), code = Y / Q;
     if (code >= BigInt(codes)) return null;
     const s = settingsOfCombo(Number(code) + (strong ? 0 : 1), strong ? 1 : 0);
     const lay = v8Layout(profile, s);
     const rest = Y % Q, seal = rest & ((1n << BigInt(lay.S)) - 1n), top = rest >> BigInt(lay.S), masked = top / lay.N;
     const indexVal = masked < lay.IDX ? (masked + lay.IDX - await indexMaskV8(seal, s, lay)) % lay.IDX : null;
-    return { crcOk: true, version: 8, supported: true, profile, settings: s, lay, indexVal,
+    return { crcOk: true, version: 8, supported: true, profile, settings: s, lay, sealBits: lay.S, indexVal,
         index: indexVal === null ? null : unpackIndex(indexVal, INDEX_SIZES[s.idx]), ciphertext: top % lay.N, seal };
 }
 
@@ -1611,7 +1641,7 @@ async function parseCandidates(bytes, profile) {
         const ciphertext = rd.read(profile.bodyBits);
         const seal = rd.read(FMT.SEAL_BITS);
         const indexVal = maskedIndex ^ await indexMask(seal);
-        out.push({ crcOk: true, version: 5, supported: !!MARKER_CATALOGUE[marker], profile, marker, indexVal, index: unpackIndex(indexVal), ciphertext, seal });
+        out.push({ crcOk: true, version: 5, supported: !!MARKER_CATALOGUE[marker], profile, sealBits: FMT.SEAL_BITS, marker, indexVal, index: unpackIndex(indexVal), ciphertext, seal });
     }
     return out;
 }
@@ -1690,13 +1720,18 @@ async function buildStealthToken({ seed, index, timestamp, entries, profile, set
     const sealBytes = v4 ? sealBitsOf(s) / 8 : STEALTH.SEAL_BYTES, frame = STEALTH.SALT_BYTES + sealBytes;
     const size = v4 ? { fit: stealthV4Fit(profile, s), pad: STEALTH_V4.SIZES[profile.id].pad } : STEALTH.SIZES[profile.id];
     const needed = frame + Math.ceil(bitLength(plaintext) / 8);
-    const length = size.pad ? Math.max(needed, STEALTH_MIN_BYTES) + randomInt(size.pad + 1) : size.fit;
-    const salt = crypto.getRandomValues(new Uint8Array(STEALTH.SALT_BYTES));
-    const keys = await stealthKeysOf(await stealthMaster(seed, salt, s.kdf), v4 ? 4 : 3);   // newest version
-    const ptBits = (length - frame) * 8;
-    const seal = v4 ? await stealthSealV4(keys, s, salt, length, plaintext, ptBits) : await stealthSeal(keys, salt, length, plaintext, ptBits);
-    const ciphertext = plaintext ^ await bodyKeystream(keys.enc, seal, { bodyBits: ptBits });
-    return bytesToHex(concatBytes(salt, bigToBytes(seal, sealBytes), bigToBytes(ciphertext, ptBits / 8)));
+    for (;;) {
+        const length = size.pad ? Math.max(needed, STEALTH_MIN_BYTES) + randomInt(size.pad + 1) : size.fit;
+        const salt = crypto.getRandomValues(new Uint8Array(STEALTH.SALT_BYTES));
+        const keys = await stealthKeysOf(await stealthMaster(seed, salt, s.kdf), v4 ? 4 : 3);   // newest version
+        const ptBits = (length - frame) * 8;
+        const seal = v4 ? await stealthSealV4(keys, s, salt, length, plaintext, ptBits) : await stealthSeal(keys, salt, length, plaintext, ptBits);
+        const ciphertext = plaintext ^ await bodyKeystream(keys.enc, seal, { bodyBits: ptBits });
+        const token = concatBytes(salt, bigToBytes(seal, sealBytes), bigToBytes(ciphertext, ptBits / 8));
+        // With a slower stretching, a token that passes a standard check by chance (MIFARE: about
+        // 1 in 2,400) is made again, so Decode can skip those stretchings for such tokens.
+        if (!s.kdf || !passesSeedlessCheck(token)) return bytesToHex(token);
+    }
 }
 
 function decodeStealthV4(plaintext, s) {
@@ -1725,11 +1760,14 @@ function decodeStealthPlaintext(plaintext, layout, ver) {
 
 /* Verify a possible stealth token. Nothing in it says which version, key stretching or seal
  * size it has, so each is tried: the standard stretch first (versions 1 to 4), then the others
- * (version 4). For each stretch: the token as given, then every single hex-character change
- * outside the salt (a typo there would need a new key stretch per try). A 32-bit seal is not
- * searched for typos: with that many tries, so short a seal could match by chance.
- * Returns { index, timestamp, fields, fix, settings } or null. */
-async function verifyStealth(bytes, seed) {
+ * (version 4), cheapest first; slow: false skips the others (for a token that passes a seedless
+ * check, see passesSeedlessCheck). For each stretch: the token as given, then every single
+ * hex-character change outside the salt (a typo there would need a new key stretch per try).
+ * A 32-bit seal is not searched for typos: with that many tries, so short a seal could match by
+ * chance. A seal shorter than minSeal is never accepted; it is only checked as given, so that a
+ * match can be reported as too short instead of as a wrong seed.
+ * Returns { index, timestamp, fields, fix, settings }, { tooShort: seal bits } or null. */
+async function verifyStealth(bytes, seed, { minSeal = DEFAULT_MIN_SEAL, slow = true } = {}) {
     const length = bytes.length;
     if (length < STEALTH_MIN_BYTES || length > STEALTH_MAX_BYTES) return null;
     const salt = bytes.slice(0, STEALTH.SALT_BYTES), sealHex = STEALTH.SALT_BYTES * 2;
@@ -1746,7 +1784,7 @@ async function verifyStealth(bytes, seed) {
         };
         return { sealBytes, frame, ptBits, seal0, ct, pt0, enc, check };
     };
-    for (let kdf = 0; kdf < KDFS.length; kdf++) {
+    for (const kdf of slow ? STEALTH_KDF_ORDER : [0]) {
         const hkdf = await stealthMaster(seed, salt, kdf);
         const readings = [];
         if (kdf === 0) for (const ver of STEALTH.VERSIONS) {
@@ -1760,12 +1798,16 @@ async function verifyStealth(bytes, seed) {
             readings.push(await reading(SEAL_SIZES[seal] / 8, keys4.enc, (pt, ptBits) => stealthSealV4(keys4, settingsOf(pt), salt, length, pt, ptBits),
                 pt => decodeStealthV4(pt, settingsOf(pt))));
         }
-        for (const rd of readings) {
+        const allowed = readings.filter(x => x.sealBytes * 8 >= minSeal);
+        for (const rd of allowed) {
             const exact = await rd.check(rd.seal0, rd.pt0, null);
             if (exact) return exact;
         }
+        for (const rd of readings.filter(x => !allowed.includes(x))) {
+            if (await rd.check(rd.seal0, rd.pt0, null)) return { tooShort: rd.sealBytes * 8 };
+        }
         // Candidate single-character fixes: [position, change]
-        for (const rd of readings.filter(x => x.sealBytes >= 6)) {
+        for (const rd of allowed.filter(x => x.sealBytes >= 6)) {
             const ctHex = rd.frame * 2, tries = [];
             for (let pos = sealHex; pos < length * 2; pos++) for (let x = 1; x < 16; x++) tries.push([pos, x]);
             for (let i = 0; i < tries.length; i += 128) {
@@ -1821,6 +1863,22 @@ function legacyIndex(bytes) {
     return DECODER.decode(bytes.slice(0, 6).map(b => b ^ 0xAA)).replace(/_+$/, '').toUpperCase();
 }
 const legacyCrcOk = bytes => calcCRC8(bytes.subarray(7)) === bytes[6];
+const LEGACY_SEAL_BITS = 24;
+
+/* Whether a token passes one of the seedless checks as it is: legacy v2 (CRC-8), v5 or v6 (CRC-16),
+ * v7 or v8 (remainder), strong v8 (BCH). A stealth token with a stretching other than the standard
+ * one never does (it is made again with a new salt when it would), so Decode skips those slower
+ * stretchings for a token that passes. Frozen: a check added in a later version must not be added
+ * here, or a stealth token made before it could be skipped. */
+function passesSeedlessCheck(bytes) {
+    if (bytes.length * 2 === LEGACY_HEX) return bytes[0] >= 0x80 && legacyCrcOk(bytes);
+    const profile = profileByHexLen(bytes.length * 2);
+    if (!profile) return false;
+    const { m, r } = V7.CHECK[profile.id], rest = bytesToBig(bytes) % m;
+    if (rest === r || rest === V8.R[profile.id]) return true;
+    const n = bytes.length, crc = calcCRC16(bytes.subarray(0, profile.preCrcBytes)), stored = (bytes[n - 2] << 8) | bytes[n - 1];
+    return crc === stored || (crc ^ V6.CRC_XOR) === stored || BCH[profile.id].valid(bytesToHex(bytes));
+}
 
 async function verifyLegacy(bytes, seed) {
     const core = bytes.slice(7);
@@ -1917,9 +1975,9 @@ function renderVerified(box, rows, timestamp, legacy, size = '', note = '', sett
         parts.push(list);
     }
     parts.push(el('p', [size, 'Forged ' + formatDutch(new Date(timestamp * 1000))].filter(Boolean).join(' · '), 'meta'));
-    if (legacy) parts.push(el('p', 'Legacy v2 token: weaker protection. Reissue it in the current format when possible.', 'legacy'));
-    // The seal length is stored in the token, so a forger can choose the shortest one: say so.
-    if (settings?.seal === 1) parts.push(el('p', '32-bit seal: forging a token takes only about 4.3 billion tries, and anyone can choose this length. Trust it only if you make tokens with a 32-bit seal.', 'legacy'));
+    // Short seals pass only when the minimum seal (Advanced) allows them: say so, as it is easy to forget.
+    if (legacy) parts.push(el('p', `Legacy v2 token: 24-bit seal and no key stretching. Accepted because Minimum seal is set to ${minSeal} bits; reissue it in the current format when possible.`, 'legacy'));
+    if (settings?.seal === 1) parts.push(el('p', `32-bit seal: forging a token by guessing takes about 4.3 billion tries. Accepted because Minimum seal is set to ${minSeal} bits.`, 'legacy'));
     box.replaceChildren(...parts);
 }
 
@@ -2122,7 +2180,8 @@ function showToken(hex, profile, stealth, timestamp, s = DEFAULT_SETTINGS) {
     $('writeHint').textContent = (stealth
         ? `${profile.name}, stealth, ${hex.length} chars. ${profile.writeHint}` + (STEALTH.SIZES[profile.id].pad ? ' The length varies per token on purpose.' : '')
         : `${profile.name}, ${hex.length} chars. ${profile.writeHint}`)
-        + (changed.length ? ` Advanced: ${changed.join(', ')}; copies of this page from before v8 cannot verify it.` : '');
+        + (changed.length ? ` Advanced: ${changed.join(', ')}; copies of this page from before v8 cannot verify it.` : '')
+        + (s.seal === 1 ? ' Decode accepts it only with Minimum seal (Decode > Advanced) set to 32 bits or lower.' : '');
     $('writeHint').hidden = false;
     $('copyBtn').disabled = false;
     renderCard();
@@ -2253,8 +2312,9 @@ async function detectIndexText(hex) {
     if (hex.length === LEGACY_HEX) return parseInt(hex[0], 16) >= 8 && legacyCrcOk(hexToBytes(hex)) ? legacyIndex(hexToBytes(hex.slice(0, 12))) : 'NONE';
     const profile = profileByHexLen(hex.length);
     if (!profile) return 'NONE';
-    const usable = (await parseCandidates(hexToBytes(hex), profile)).find(c => c.supported && c.index);
-    return usable ? usable.index : 'NONE';
+    const usable = (await parseCandidates(hexToBytes(hex), profile)).filter(c => c.supported && c.index);
+    const shown = usable.find(c => c.sealBits >= minSeal) || usable[0];      // a refused token still shows its index
+    return shown ? shown.index : 'NONE';
 }
 
 async function verify() {
@@ -2266,34 +2326,42 @@ async function verify() {
     if (!/^[0-9A-F]*$/.test(hex)) return showMessage(out, 'Only 0–9 and A–F are allowed; spaces, dashes and line breaks are ignored.', 'bad', 'Not a valid token');
     if (hex.length % 2) return showMessage(out, `Odd number of characters (${hex.length}): one is missing or extra.`, 'bad', 'Not a valid token');
 
-    // 1. Standard checks, which need no seed.
+    // 1. Standard checks, which need no seed. A seal shorter than the minimum (Advanced) is refused.
     const bytes = hexToBytes(hex);
     const profile = profileByHexLen(hex.length);
-    let std = null, stdError = '', fixes = [];
+    let std = null, stdError = '', fixes = [], refused = false;
+    const tooShort = (what, bits, when = 'only if you make tokens like it') => {
+        refused = true;
+        return `${what} a ${bits}-bit seal, shorter than the minimum seal of ${minSeal} bits. To accept it, set Minimum seal under Advanced to ${bits} bits; do that ${when}.`;
+    };
     if (hex.length === LEGACY_HEX) {
         if (parseInt(hex[0], 16) < 8) stdError = 'Unsupported token format.';
         else if (!legacyCrcOk(bytes)) stdError = 'Checksum failed: a character is mistyped or damaged.';
+        else if (LEGACY_SEAL_BITS < minSeal) stdError = tooShort('A token from the first version of the page (legacy v2) has', LEGACY_SEAL_BITS, 'only while you still use such tokens');
         else std = { legacy: true };
     } else if (profile) {
         const all = await parseCandidates(bytes, profile);
-        const usable = all.filter(c => c.supported && c.index);
+        const usable = all.filter(c => c.supported && c.index), allowed = usable.filter(c => c.sealBits >= minSeal);
         if (!all.length) {
             stdError = 'Checksum failed: a character is mistyped or damaged.';
-            fixes = await findFixes(bytes, profile);
+            fixes = (await findFixes(bytes, profile)).filter(f => f.parsed.sealBits >= minSeal);
         }
-        else if (usable.length) std = { usable };
+        else if (allowed.length) std = { usable: allowed };
+        else if (usable.length) stdError = tooShort('This token has', Math.max(...usable.map(c => c.sealBits)));
         else if (!all[0].supported) stdError = `Unsupported token format (v${all[0].marker}).`;
         else stdError = 'The key index in this token is invalid.';
     } else {
         const sizes = PROFILES.map(p => p.hexLen).join(' or ');
         stdError = `Not a standard length: standard tokens have ${sizes} characters, older ones 44; this one has ${hex.length}.`;
     }
-    // 2. Anything else may be a stealth token, which only the seed can tell.
+    // 2. Anything else may be a stealth token, which only the seed can tell. One that passes a
+    //    seedless check is only tried with the standard key stretching (see passesSeedlessCheck).
     const maybeStealth = bytes.length >= STEALTH_MIN_BYTES && bytes.length <= STEALTH_MAX_BYTES;
+    const title = refused ? 'Seal too short' : undefined;
 
     if (!seed) {
         if (std) return showMessage(out, 'Enter the seed to check the seal.', 'info', 'Seed needed');
-        return showMessage(out, stdError + fixHint(fixes) + (maybeStealth ? ' A stealth token can only be checked with the seed: enter it to try.' : ''));
+        return showMessage(out, stdError + fixHint(fixes) + (maybeStealth && !refused ? ' A stealth token can only be checked with the seed: enter it to try.' : ''), 'bad', title);
     }
 
     await withBusy($('verBtn'), 'Verifying…', async () => {
@@ -2319,8 +2387,9 @@ async function verify() {
                 return renderVerified(out, fieldRows, result.timestamp, false, sizeText(`${profile.hexLen} characters · ${profile.name}`, result.settings),
                     `${f.changes.length > 1 ? 'Typos' : 'Typo'} fixed: ${fixNote(f)}. Correct your copy.`, result.settings);
             }
-            // A stealth token can pass a standard check by chance (MIFARE: 1 in about 5,000), so try stealth after a failed standard check too.
-            const st = maybeStealth ? await verifyStealth(bytes, seed) : null;
+            // A stealth token with the standard stretching can pass a standard check by chance (MIFARE: about 1 in 2,400), so try stealth after a failed standard check too.
+            const st = maybeStealth ? await verifyStealth(bytes, seed, { minSeal, slow: !passesSeedlessCheck(bytes) }) : null;
+            if (st?.tooShort) return showMessage(out, tooShort('This stealth token has', st.tooShort), 'bad', 'Seal too short');
             if (st) {
                 const fieldRows = st.fields.map(({ field, value }) => [field.name, TYPES[field.type].format(value)]);
                 fieldRows.push(['Key index', st.index]);
@@ -2331,7 +2400,7 @@ async function verify() {
             const noDict = DICT ? '' : ' This browser could not load the text dictionary, so v7 and stealth v3 tokens cannot be checked here.';
             if (std) return showMessage(out, 'Wrong seed, or the token was changed.' + noDict);
             const fixTried = fixes.length ? ` No ${fixes.some(f => f.changes.length > 1) ? '' : 'single-character '}fix matches this seed.` : '';
-            showMessage(out, stdError + fixTried + (maybeStealth ? ' As a stealth token: wrong seed, or more than one typo.' : '') + noDict);
+            showMessage(out, stdError + fixTried + (maybeStealth && !refused ? ' As a stealth token: wrong seed, or more than one typo.' : '') + noDict, 'bad', title);
         } catch (e) {
             console.error(e);
             showMessage(out, 'The token could not be decrypted.', 'bad', 'Something went wrong');
@@ -2444,47 +2513,65 @@ $('cardType').addEventListener('keydown', e => {
 
 // The settings the next token gets (stealth tokens have no error correction to choose).
 const effectiveSettings = () => stealthOn ? forStealth(settings) : { ...settings };
+let hashPref = 0;                       // the PBKDF2 hash last chosen, kept while scrypt is selected
+const EVERY_TOKEN = ' Use it for every token of this seed: the weakest stretching used sets how hard the seed is to guess.';
+// Rows of the form. get: the option shown for settings s; with: s with option i; locked: the row cannot change.
 const ADV = {
-    kdf: { box: 'optKdf', hint: 'optKdfHint', labels: KDFS.map(k => k.name), hints: [
-        'PBKDF2-SHA256 with 600,000 rounds: the standard.',
-        'PBKDF2-SHA256 with 2,400,000 rounds: 4 times the work to guess the seed, and to forge or verify. Use it for every token of this seed: the weakest stretching used sets how hard the seed is to guess.',
-        'scrypt with 32 MB of memory per try: guessing on graphics cards and custom chips gets far more costly. Use it for every token of this seed: the weakest stretching used sets how hard the seed is to guess.'] },
-    ec: { box: 'optEc', hint: 'optEcHint', labels: EC_MODES, hints: [
-        'Catches any 1 or 2 wrong characters; with the seed, one is repaired.',
-        'Repairs any 2 wrong characters, even without the seed. Other damage passes the check about 1 in 268 million times (sticker: 1 in 69 billion).'] },
-    seal: { box: 'optSeal', hint: 'optSealHint', labels: SEAL_SIZES.map(b => `${b} bits`), hints: [
-        'Forging a token by guessing takes about 2.8 × 10¹⁴ tries.',
-        'About 4.3 billion tries to forge a token by guessing. A forger can choose this length for any token, so Decode flags it.',
-        'About 1.8 × 10¹⁹ tries to forge a token by guessing, but a forger can choose a shorter seal: check that Decode shows “64-bit seal”.'] },
-    idx: { box: 'optIdx', hint: 'optIdxHint', labels: INDEX_SIZES.map(n => `${n} chars`), hints: [
-        '2.2 billion possible indexes.', '1.7 million possible indexes.', '2.8 trillion possible indexes.'] }
+    kdf: { box: 'optKdf', hint: 'optKdfHint', labels: ['PBKDF2', 'PBKDF2 ×4', 'scrypt'],
+        get: s => stretchOf(s.kdf), with: (s, i) => ({ ...s, kdf: kdfOf(i, hashPref) }),
+        hintOf: s => [
+            'PBKDF2-SHA256 with 600,000 rounds: the standard.',
+            'PBKDF2-SHA256 with 2,400,000 rounds: 4 times the work to guess the seed, and to forge or verify.' + EVERY_TOKEN,
+            'scrypt with 32 MB of memory per try: guessing on graphics cards and custom chips gets far more costly.' + EVERY_TOKEN,
+            'PBKDF2-SHA512 with 600,000 rounds: about 2.7 times the work to guess the seed on graphics cards, and slower to forge or verify.' + EVERY_TOKEN,
+            'PBKDF2-SHA512 with 2,400,000 rounds: about 11 times the work to guess the seed on graphics cards, and the slowest to forge or verify.' + EVERY_TOKEN][s.kdf] },
+    hash: { box: 'optHash', hint: 'optHashHint', labels: ['SHA-256', 'SHA-512'],
+        get: s => hashOf(s.kdf), with: (s, i) => s.kdf === 2 ? s : { ...s, kdf: kdfOf(stretchOf(s.kdf), i) },
+        locked: s => s.kdf === 2,
+        hintOf: s => s.kdf === 2 ? 'scrypt uses SHA-256 inside; its memory cost is what makes guessing costly.' : [
+            'The standard.',
+            'Each round costs graphics cards more: OWASP asks for 220,000 rounds of PBKDF2-SHA512 where it asks for 600,000 of SHA-256.'][hashOf(s.kdf)] },
+    ec: { box: 'optEc', hint: 'optEcHint', labels: EC_MODES,
+        get: s => s.ec, with: (s, i) => ({ ...s, ec: i }),
+        locked: () => stealthOn,
+        hintOf: s => stealthOn ? 'Stealth tokens have no public checksum; with the seed, one wrong character is repaired.' : [
+            'Catches any 1 or 2 wrong characters; with the seed, one is repaired.',
+            'Repairs any 2 wrong characters, even without the seed. Other damage passes the check about 1 in 268 million times (sticker: 1 in 69 billion).'][s.ec] },
+    seal: { box: 'optSeal', hint: 'optSealHint', labels: SEAL_SIZES.map(b => `${b} bits`),
+        get: s => s.seal, with: (s, i) => ({ ...s, seal: i }),
+        hintOf: s => [
+            'Forging a token by guessing takes about 2.8 × 10¹⁴ tries.',
+            'About 4.3 billion tries to forge a token by guessing. Decode refuses it unless its minimum seal is lowered to 32 bits.',
+            'About 1.8 × 10¹⁹ tries to forge a token by guessing. Set Decode’s minimum seal to 64 bits too, or a forger can still choose a shorter seal.'][s.seal]
+            + (stealthOn && s.seal === 1 ? ' A stealth token with it is not repaired when mistyped.' : '') },
+    idx: { box: 'optIdx', hint: 'optIdxHint', labels: INDEX_SIZES.map(n => `${n} chars`),
+        get: s => s.idx, with: (s, i) => ({ ...s, idx: i }),
+        hintOf: s => ['2.2 billion possible indexes.', '1.7 million possible indexes.', '2.8 trillion possible indexes.'][s.idx] }
 };
 function renderSettings() {
     const eff = effectiveSettings();
     const capOf = st => log2Big(fieldsLimit(activeProfile, stealthOn, st)) - TIME_BITS;
     const base = capOf(eff);
-    for (const [key, opt] of Object.entries(ADV)) {
-        const locked = key === 'ec' && stealthOn;
+    for (const opt of Object.values(ADV)) {
+        const locked = !!opt.locked?.(eff), cur = opt.get(eff);
         [...$(opt.box).children].forEach((b, i) => {
-            const on = eff[key] === i;
+            const on = cur === i;
             b.setAttribute('aria-checked', String(on));
             b.tabIndex = on ? 0 : -1;
             b.disabled = locked && !on;
-            const d = locked || on ? 0 : capOf({ ...eff, [key]: i }) - base;   // bits for fields gained or lost
+            const d = locked || on ? 0 : capOf(opt.with(eff, i)) - base;   // bits for fields gained or lost
             const delta = b.querySelector('.delta');
             delta.textContent = Math.abs(d) < 0.05 ? '' : (d > 0 ? '+' : '−') + Math.abs(d).toFixed(1);
             delta.classList.toggle('gain', d > 0);
         });
-        let hint = locked ? 'Stealth tokens have no public checksum; with the seed, one wrong character is repaired.' : opt.hints[eff[key]];
-        if (key === 'seal' && stealthOn && eff.seal === 1) hint += ' A stealth token with it is not repaired when mistyped.';
-        $(opt.hint).textContent = hint;
+        $(opt.hint).textContent = opt.hintOf(eff);
     }
     const changed = settingsSummary(eff, stealthOn);
     $('advSum').textContent = changed.length ? ' · ' + changed.join(' · ') : '';
     $('advReset').hidden = isDefault(settings);
     $('advNote').textContent = !changed.length ? 'Changed settings are stored in the token, so Decode needs nothing else.'
         : stealthOn ? 'A stealth token cannot show its settings, so Decode tries each in turn, which takes longer. Copies of this page from before v8 cannot verify it.'
-        : `Stored in the token (${Math.log2(eff.ec ? 27 : 26).toFixed(1)} bits), so Decode needs nothing else. Copies of this page from before v8 cannot verify it.`;
+        : `Stored in the token (${Math.log2(eff.ec ? COMBOS : COMBOS - 1).toFixed(1)} bits), so Decode needs nothing else. Copies of this page from before v8 cannot verify it.`;
     const k = INDEX_SIZES[eff.idx];
     idxInput.maxLength = k;
     idxInput.style.setProperty('--idx-len', k);
@@ -2495,6 +2582,11 @@ function settingsChanged() {
     updateMeter();
     if (!shownToken) renderCard();
 }
+function pickSetting(key, i) {
+    if (key === 'hash') hashPref = i;
+    settings = ADV[key].with(settings, i);
+    settingsChanged();
+}
 for (const [key, opt] of Object.entries(ADV)) {
     const box = $(opt.box);
     opt.labels.forEach((label, i) => {
@@ -2502,32 +2594,75 @@ for (const [key, opt] of Object.entries(ADV)) {
         b.type = 'button';
         b.setAttribute('role', 'radio');
         b.append(el('span', '', 'delta'));
-        b.addEventListener('click', () => { settings[key] = i; settingsChanged(); });
+        b.addEventListener('click', () => pickSetting(key, i));
         box.append(b);
     });
     box.addEventListener('keydown', e => {
-        const n = opt.labels.length, i = settings[key];
+        const n = opt.labels.length, i = opt.get(effectiveSettings());
         const next = { ArrowRight: (i + 1) % n, ArrowDown: (i + 1) % n, ArrowLeft: (i + n - 1) % n, ArrowUp: (i + n - 1) % n }[e.key];
         if (next === undefined || box.children[next].disabled) return;
         e.preventDefault();
-        settings[key] = next;
-        settingsChanged();
+        pickSetting(key, next);
         box.children[next].focus();
     });
 }
-$('advBtn').addEventListener('click', () => {
-    const open = $('advBtn').getAttribute('aria-expanded') !== 'true';
-    $('advBtn').setAttribute('aria-expanded', String(open));
-    $('advPanel').hidden = !open;
-});
+for (const [btn, panel] of [['advBtn', 'advPanel'], ['verAdvBtn', 'verAdvPanel']]) {
+    $(btn).addEventListener('click', () => {
+        const open = $(btn).getAttribute('aria-expanded') !== 'true';
+        $(btn).setAttribute('aria-expanded', String(open));
+        $(panel).hidden = !open;
+    });
+}
 $('advReset').addEventListener('click', () => {
     settings = { ...DEFAULT_SETTINGS };
+    hashPref = 0;
     settingsChanged();
     $('advBtn').focus();
 });
 
+// Decode > Advanced: minimum seal (see MIN_SEALS), saved in this browser.
+const MIN_SEAL_HINTS = {
+    24: 'Also accepts 44-character tokens from the first version of the page: a 24-bit seal and no key stretching, so a guessed forgery passes 1 in 16.8 million times.',
+    32: 'Also accepts 32-bit seals: forging a token by guessing takes about 4.3 billion tries. Only if you make tokens with a 32-bit seal.',
+    48: 'Refuses shorter seals, which anyone could choose to make forging by guessing easier.',
+    64: 'Accepts only 64-bit seals: tokens with the standard 48-bit seal, and all older tokens, are refused.'
+};
+function renderMinSeal() {
+    [...$('optMinSeal').children].forEach((b, i) => {
+        const on = MIN_SEALS[i] === minSeal;
+        b.setAttribute('aria-checked', String(on));
+        b.tabIndex = on ? 0 : -1;
+    });
+    $('optMinSealHint').textContent = MIN_SEAL_HINTS[minSeal];
+    $('verAdvSum').textContent = minSeal === DEFAULT_MIN_SEAL ? '' : ` · minimum seal ${minSeal} bits`;
+}
+function setMinSeal(bits) {
+    if (bits === minSeal) return;
+    minSeal = bits;
+    try { if (bits === DEFAULT_MIN_SEAL) localStorage.removeItem('aegis-min-seal'); else localStorage.setItem('aegis-min-seal', String(bits)); } catch {}
+    renderMinSeal();
+    autoDetectIndex();
+    const out = $('verOutput');
+    if (!out.querySelector('.status.idle')) showMessage(out, `Minimum seal is now ${bits} bits. Verify again to apply it.`, 'info', 'Setting changed');
+}
+MIN_SEALS.forEach(bits => {
+    const b = el('button', `${bits} bits`);
+    b.type = 'button';
+    b.setAttribute('role', 'radio');
+    b.addEventListener('click', () => setMinSeal(bits));
+    $('optMinSeal').append(b);
+});
+$('optMinSeal').addEventListener('keydown', e => {
+    const n = MIN_SEALS.length, i = MIN_SEALS.indexOf(minSeal);
+    const next = { ArrowRight: (i + 1) % n, ArrowDown: (i + 1) % n, ArrowLeft: (i + n - 1) % n, ArrowUp: (i + n - 1) % n }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    setMinSeal(MIN_SEALS[next]);
+    $('optMinSeal').children[next].focus();
+});
 setProfile(PROFILES[0]);
 renderSettings();
+renderMinSeal();
 showIdle();
 
 // Starting fields: the same data the old fixed form had (once the text dictionary is loaded).

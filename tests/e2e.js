@@ -38,13 +38,17 @@ const V7_CHECK = { 96: [5071n, 18n], 374: [13305n, 25n] };      // hex length: m
 // Fixed v8 vectors (changed advanced settings): same seed, time and fields as V7_VECTOR (small: MIFARE, all: sticker).
 const V8_VECTOR = [
   { profile: 'classic', settings: { kdf: 2, ec: 0, seal: 1, idx: 1 }, index: 'FX0K',
-    token: 'D87B6C27821FE71C19FCEABC149FE1CD0197A767CF595F628DD8A0EBA1E890EDE071F055F67AD88BF11B0A3A9D9A33F7' },
+    token: '7FEBD739B25C3AAAAB79FD611DACCAA25C93C76DB7FDA17824CA38A92749DB30A1DCEB01CBF326FD5C6793229A04B535' },
   { profile: 'classic', settings: { kdf: 0, ec: 1, seal: 0, idx: 0 }, index: 'FIX0K5',
-    token: '0334DA74C32EFD659F2A5FE83BD6AD038006BAB473CDD56CC6E86C3490D7C36687CEEAD88D881967D5BDEF704F60D323' },
+    token: '0256D6687FFBB23C2ABE4145402BFFFADCE953CF7BDEBB0D4DA3F2A4869A857DBF1A36355BA509753C5BBCE752F04306' },
   { profile: 'sticker', settings: { kdf: 1, ec: 1, seal: 2, idx: 2 }, index: 'FIX0K5AB',
-    token: 'A6957515DB9E54779BE0B4BCC723E527F36633A8B284104C3176D4C4E5D205412F6FAED6A7CA4BB846C8AA65E21EF8266254A88B3A4BD2C8D641FD82E8AA19FADC3EB97C8090CA2C34C56CFB4EF26E2E742B1939E81EC625F868A2602EAE58B7182ADC431A944C0CC00C724442AF0244339B2F8E36393BD0C0AD14754FB31735CCEE141E5CB6AD85E02EDFB86950499F6B75BD137CA69DA8EB51AC93D3F578016E9EAB53DDB9AFEA0C740132A46A239E7C040D5FADC8046559604E' },
+    token: '63F346405092743109F8D324CEC9363E8F94A38A0387BEA85E789F4B7487F581C43F8AB79DDF7FFDE51CED89CA32FF5288198C4CB05700703AF6E86AD9AB7714274480D0A23E978C51D653DFC97697835756076D87AB66856E9D147093F39A1CF8E38588AF262B0DF8FE59BF9B4312CF97F930903188C243ECB3CEE4D0CBBE2EA256C5090EA8EC757AAFE78F17153127CB14A4AFE74C94E6310B21855CFCE70B237A332780121DF3B05A9B263E40F87A746E3EAD6D4E1DA88A7692' },
   { profile: 'sticker', settings: { kdf: 0, ec: 0, seal: 2, idx: 0 }, index: 'FIX0K5',
-    token: '366D2BB35289A1A12AB82EF4AE3BF852192B214728FE7A1A7EF5457E66E8B166C086766344F8BCBF5BE66D5ED722927D73F910C268C345837501C3D772EE17AD151B7348A8C32047282CC07C770D44E6A2F6102004390B41782E050D41C4B83D8B95961F44FC72E57FF1181782E3BB2906E3F622509F2D8F861B7A86E7B469E39FF0FE46D6DF87BA873B89EC427E875B72899E154B9B4E2EB4D80FF710179A4B03BC1BF20EE46D2B2898C67C120F21AC14C99398242FE6336EECCC' }
+    token: '20293CBB6CAC12002948D994F0B411F8243BADF51A01034AF47E2FC30C283B6EAE675017FF988A93164C6CD6EA02CC9C5EEB8509343D5AC314D20CF07B7C7938424DAE854C5CBB691C98BB16B3CC270653642DC175008518D485CE8FD3D7A1E2584ADDB7C26FB2EC1E14BD686FFD6850C6C787308748BE92C918D656DF9179AB08C642DE3761F5B6EAE10984F9B1F8276C5767011DF98BC6624DBD0F065AD0064FF20375845BEC7DE026F49928B40C161B5CA9F8D00C1853A86D16' },
+  { profile: 'classic', settings: { kdf: 3, ec: 0, seal: 0, idx: 0 }, index: 'FIX0K5',
+    token: '9945B30795C5FC198585A1181BB5D630E4D9774B757BF4D1997900F3F8483BCDCD066E7EA4B50A3B2435F1B7A1F631F7' },
+  { profile: 'sticker', settings: { kdf: 4, ec: 1, seal: 0, idx: 1 }, index: 'FX0K',
+    token: 'D7DE14B566FFE7D88C5C072541C4AF5EC1E015F3CD6E8F9616E00F591D75B6B796D7DED6C76BED6446DD266000CBA7B4920422CF3B038E8312949EFE7ECEFD809C0CBD6587EECC87CE48F20CE094F2F491DB00D340C02F59DA8845710E052ED179702F507A49B8A7FDA7DEA568FA8D4AC4EFD9003ECD8F0367947F35B43C524FF68315A977D1346D4696951D14E31AE65702113412B37CD7C09F53F5FB8A4C6107E3BFEEE1E500F58311E25FD027EAD77D0A7FE891BA1CD4D779FE' }
 ];
 const V8_R = { 96: 36n, 374: 51n };                             // v8 standard error correction: same modulus, this remainder
 const SEED = 'Correct Horse Battery';
@@ -175,7 +179,7 @@ const oneLine = s => s.replace(/\n/g, ' | ');
     // stealth sticker tokens with changed settings are sized for that bound plus the timestamp (WORST_BODY_BITS)
     const bound = 6 * textBound + 9 * 34 + 1 + Math.log2(16 * binom(23, 15)) + 0.01;
     const v4Settings = [];
-    for (let c = 1; c < 27; c++) v4Settings.push(settingsOfCombo(c, 0));
+    for (let c = 1; c < COMBOS; c++) v4Settings.push(settingsOfCombo(c, 0));
     res.worstBody = [bound + TIME_BITS <= WORST_BODY_BITS, v4Settings.every(st => measureFields(biggest, { forgeDay: 0 }, PROFILES[1], true, st).fits),
       v4Settings.every(st => bound <= measureFields([], { forgeDay: 0 }, PROFILES[1], true, st).cap)];
     res.caps = PROFILES.map(p => [p.id, p.hexLen, +measureFields([], { forgeDay: 0 }, p, false).cap.toFixed(1), +measureFields([], { forgeDay: 0 }, p, true).cap.toFixed(1)]);
@@ -296,7 +300,8 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   // ---------------- v8: advanced settings (unit checks inside the page) ----------------
   const SCRYPT_CASES = [['password', 'NaCl', 1024, 8, 16], ['pleaseletmein', 'SodiumChloride', 16384, 8, 1], ['Correct Horse Battery', 'aegis', 32768, 8, 1]];
   const OLDER = [OLD_V4, CARD.token, CARD_V5, OLD.s1classic, OLD.v5sticker, V6_VECTOR.classic, V6_VECTOR.sticker, V7_VECTOR.classic, V7_VECTOR.sticker];
-  const u8 = await p.evaluate(async ({ V8_VECTOR, SCRYPT_CASES, OLDER, OLD_SEED }) => {
+  const STANDARD = [...OLDER.filter(t => t !== OLD.s1classic), ...V8_VECTOR.map(v => v.token)];     // tokens that pass a standard check
+  const u8 = await p.evaluate(async ({ V8_VECTOR, SCRYPT_CASES, OLDER, STANDARD, OLD_SEED, LEGACY_TOKEN }) => {
     const res = {};
     const rnd = n => Math.floor(Math.random() * n);
     const toHex = buf => Array.from(new Uint8Array(buf), x => x.toString(16).padStart(2, '0')).join('');
@@ -345,7 +350,8 @@ const oneLine = s => s.replace(/\n/g, ' | ');
     const sameSettings = (a, b) => ['kdf', 'ec', 'seal', 'idx'].every(k => a[k] === b[k]);
     const settingsList = [];
     for (let ec = 0; ec < 2; ec++) for (let c = 0; c < 9; c++) { const st = settingsOfCombo(c, ec); if (!isDefault(st)) settingsList.push(st); }
-    settingsList.push({ kdf: 1, ec: 0, seal: 0, idx: 0 }, { kdf: 1, ec: 1, seal: 2, idx: 1 }, { kdf: 2, ec: 0, seal: 1, idx: 2 }, { kdf: 2, ec: 1, seal: 0, idx: 0 });
+    settingsList.push({ kdf: 1, ec: 0, seal: 0, idx: 0 }, { kdf: 1, ec: 1, seal: 2, idx: 1 }, { kdf: 2, ec: 0, seal: 1, idx: 2 }, { kdf: 2, ec: 1, seal: 0, idx: 0 },
+                      { kdf: 3, ec: 0, seal: 0, idx: 0 }, { kdf: 4, ec: 1, seal: 1, idx: 2 });
     res.trips = { runs: 0, bad: [] };
     for (const profile of PROFILES) for (const st of settingsList) {
       const index = 'Q7ZK3W9P'.slice(0, INDEX_SIZES[st.idx]);
@@ -374,16 +380,16 @@ const oneLine = s => s.replace(/\n/g, ' | ');
       const out = c8 && await verifyToken(c8, OLD_SEED);
       res.v8.push([tok === v.token, c8 && c8.index, out ? out.timestamp === ts && fmt(out) : null]);
     }
-    // Room for fields per setting (MIFARE / sticker; standard and stealth), as documented in the README
+    // Room for fields per setting (MIFARE / sticker; standard and stealth), rounded down like the meter, as documented in the README
     res.caps = {};
-    for (const [name, st] of [['default', DEFAULT_SETTINGS], ['PBKDF2 x4 or scrypt', { kdf: 2, ec: 0, seal: 0, idx: 0 }], ['strong', { kdf: 0, ec: 1, seal: 0, idx: 0 }],
+    for (const [name, st] of [['default', DEFAULT_SETTINGS], ['other stretching', { kdf: 3, ec: 0, seal: 0, idx: 0 }], ['strong', { kdf: 0, ec: 1, seal: 0, idx: 0 }],
       ['seal 32', { kdf: 0, ec: 0, seal: 1, idx: 0 }], ['seal 64', { kdf: 0, ec: 0, seal: 2, idx: 0 }], ['index 4', { kdf: 0, ec: 0, seal: 0, idx: 1 }], ['index 8', { kdf: 0, ec: 0, seal: 0, idx: 2 }]])
-      res.caps[name] = PROFILES.flatMap(pr => [false, true].map(stealth => +measureFields([], { forgeDay: 0 }, pr, stealth, st).cap.toFixed(1)));
+      res.caps[name] = PROFILES.flatMap(pr => [false, true].map(stealth => Math.floor(measureFields([], { forgeDay: 0 }, pr, stealth, st).cap * 10) / 10));
     // Typo repair: two wrong characters in a strong token are found without the seed; one in a standard v8 token too
     res.repair = { runs: 0, bad: 0 };
     for (const v of V8_VECTOR) {
       const profile = PROFILES.find(x => x.id === v.profile), strong = v.settings.ec === 1, L = v.token.length;
-      for (let t = 0; t < (profile.id === 'classic' ? 20 : 8); t++) {
+      for (let t = 0; t < (v.settings.kdf ? 4 : profile.id === 'classic' ? 20 : 8); t++) {
         const i = rnd(L); let j = rnd(L - 1); if (j >= i) j++;
         const a = parseInt(v.token[i], 16), b = parseInt(v.token[j], 16);
         let typo = set(v.token, i, a ^ (1 + rnd(15)));
@@ -397,18 +403,48 @@ const oneLine = s => s.replace(/\n/g, ' | ');
     // Stealth tokens with changed settings (version 4): verify, report the settings, repair a typo (not with a 32-bit seal)
     res.stealth = [];
     for (const [pid, st] of [['classic', { kdf: 0, ec: 0, seal: 1, idx: 0 }], ['classic', { kdf: 0, ec: 0, seal: 2, idx: 2 }], ['sticker', { kdf: 0, ec: 0, seal: 0, idx: 1 }],
-                             ['sticker', { kdf: 1, ec: 0, seal: 0, idx: 0 }], ['classic', { kdf: 2, ec: 0, seal: 0, idx: 0 }]]) {
+                             ['sticker', { kdf: 1, ec: 0, seal: 0, idx: 0 }], ['classic', { kdf: 2, ec: 0, seal: 0, idx: 0 }], ['classic', { kdf: 3, ec: 0, seal: 0, idx: 0 }],
+                             ['sticker', { kdf: 4, ec: 0, seal: 2, idx: 0 }]]) {
       const profile = PROFILES.find(x => x.id === pid), index = 'Q7ZK3W9P'.slice(0, INDEX_SIZES[st.idx]);
       const tok = await buildStealthToken({ seed: 'trip seed', index, timestamp: ts, entries, profile, settings: st });
-      const okExact = await verifyStealth(hexToBytes(tok), 'trip seed');
+      const okExact = await verifyStealth(hexToBytes(tok), 'trip seed', { minSeal: 32 });
       const pos = tok.length - 5, typo = set(tok, pos, parseInt(tok[pos], 16) ^ 9);
-      const okTypo = await verifyStealth(hexToBytes(typo), 'trip seed');
+      const okTypo = await verifyStealth(hexToBytes(typo), 'trip seed', { minSeal: 32 });
       res.stealth.push([pid, JSON.stringify(st), tok.length, !!okExact && okExact.index === index && fmt(okExact) === want && okExact.timestamp === ts && sameSettings(okExact.settings, st) && !okExact.fix,
         st.seal === 1 ? okTypo === null : !!okTypo && okTypo.fix.pos === pos && fmt(okTypo) === want]);
     }
     res.stealthWrongSeed = await verifyStealth(hexToBytes(await buildStealthToken({ seed: 'trip seed', index: 'Q7ZK3W', timestamp: ts, entries, profile: PROFILES[0], settings: { kdf: 2, ec: 0, seal: 0, idx: 0 } })), 'trip seed!');
+    // PBKDF2 gets the hash and rounds of each stretching (seen at the WebCrypto call)
+    const seen = [], deriveBits = crypto.subtle.deriveBits.bind(crypto.subtle);
+    crypto.subtle.deriveBits = (alg, key, len) => { if (alg.name === 'PBKDF2') seen.push(`${alg.hash}/${alg.iterations}`); return deriveBits(alg, key, len); };
+    for (const kdf of [0, 1, 3, 4]) await stretchSeed('x', new Uint8Array(4), KDFS[kdf]);
+    delete crypto.subtle.deriveBits;
+    res.pbkdf2 = seen;
+    // A stealth token with a slower stretching that would pass a standard check is made again (forced here) ...
+    const realCheck = passesSeedlessCheck, kdf3 = { kdf: 3, ec: 0, seal: 0, idx: 0 };
+    let calls = 0;
+    window.passesSeedlessCheck = b => ++calls === 1 || realCheck(b);
+    const again = hexToBytes(await buildStealthToken({ seed: 'trip seed', index: 'Q7ZK3W', timestamp: ts, entries, profile: PROFILES[0], settings: kdf3 }));
+    window.passesSeedlessCheck = realCheck;
+    // ... so Decode can skip the slower stretchings for a token that passes one
+    res.reroll = [calls, realCheck(again), !!(await verifyStealth(again, 'trip seed')), await verifyStealth(again, 'trip seed', { slow: false })];
+    // The seedless check is exactly "some standard check passes": random data, older tokens, the legacy token
+    let disagree = 0, passed = 0;
+    for (let i = 0; i < 6000; i++) {
+      const profile = PROFILES[i & 1], b = crypto.getRandomValues(new Uint8Array(profile.bytes));
+      const pass = passesSeedlessCheck(b);
+      passed += pass;
+      if (pass !== (await parseCandidates(b, profile)).length > 0) disagree++;
+    }
+    res.seedless = [disagree, passed, STANDARD.every(t => passesSeedlessCheck(hexToBytes(t))), passesSeedlessCheck(hexToBytes(LEGACY_TOKEN)),
+      passesSeedlessCheck(hexToBytes('7' + LEGACY_TOKEN.slice(1)))];
+    // Minimum seal: a shorter seal is never accepted, only named
+    const s32 = hexToBytes(await buildStealthToken({ seed: 'trip seed', index: 'Q7ZK3W', timestamp: ts, entries, profile: PROFILES[0], settings: { kdf: 0, ec: 0, seal: 1, idx: 0 } }));
+    const s48 = hexToBytes(await buildStealthToken({ seed: 'trip seed', index: 'Q7ZK3W', timestamp: ts, entries, profile: PROFILES[0] }));
+    res.minSeal = [(await verifyStealth(s32, 'trip seed', { minSeal: 32 }))?.index, JSON.stringify(await verifyStealth(s32, 'trip seed')),
+      JSON.stringify(await verifyStealth(s48, 'trip seed', { minSeal: 64 })), (await verifyStealth(s48, 'trip seed'))?.index];
     return res;
-  }, { V8_VECTOR, SCRYPT_CASES, OLDER, OLD_SEED: OLD.seed });
+  }, { V8_VECTOR, SCRYPT_CASES, OLDER, STANDARD, OLD_SEED: OLD.seed, LEGACY_TOKEN: LEGACY.token });
   console.log('v8:', JSON.stringify(u8));
   {
     const nodeScrypt = SCRYPT_CASES.map(([pw, salt, N, r, pp]) => require('crypto').scryptSync(pw, salt, 64, { N, r, p: pp, maxmem: 256 * 1024 * 1024 }).toString('hex'));
@@ -418,14 +454,19 @@ const oneLine = s => s.replace(/\n/g, ' | ');
     check('BCH corrects every single wrong character and 2000 random pairs, per card type', b.classic.bad === 0 && b.sticker.bad === 0 && b.classic.runs === 96 * 15 + 2000 && b.sticker.runs === 374 * 15 + 2000, JSON.stringify(b));
     check('BCH: blank data, and one character from it, is never within 2 characters of a valid token', b.classic.blankHits === 0 && b.sticker.blankHits === 0);
     check('BCH: repeating data and older tokens are not valid', b.classic.patternHits + b.sticker.patternHits + b.classic.olderHits + b.sticker.olderHits === 0);
-    check(`v8 round trips: ${u8.trips.runs} setting and card combinations verify with the seed, fail without it`, u8.trips.bad.length === 0 && u8.trips.runs === 2 * 21, JSON.stringify(u8.trips.bad));
+    check(`v8 round trips: ${u8.trips.runs} setting and card combinations verify with the seed, fail without it`, u8.trips.bad.length === 0 && u8.trips.runs === 2 * 23, JSON.stringify(u8.trips.bad));
     check('pinned v8 vectors unchanged and verify with all fields', u8.v8.every(([same, idx, f], i) => same && idx === V8_VECTOR[i].index && f && f.startsWith('4242|2.1|31-12-2028')), JSON.stringify(u8.v8));
     check('room for fields per setting as documented', JSON.stringify(u8.caps) === JSON.stringify({
-      'default': [261.5, 241.8, 1372.1, 1369.8], 'PBKDF2 x4 or scrypt': [256.8, 240.3, 1367.4, 1368.3], 'strong': [241.1, 241.8, 1345.1, 1369.8],
-      'seal 32': [272.8, 256.3, 1383.4, 1368.3], 'seal 64': [240.8, 224.3, 1351.4, 1368.3], 'index 4': [267.2, 250.6, 1377.8, 1370.6], 'index 8': [246.5, 229.9, 1357.1, 1365.9] }), JSON.stringify(u8.caps));
+      'default': [261.5, 241.8, 1372.1, 1369.8], 'other stretching': [256.0, 240.2, 1366.6, 1368.2], 'strong': [240.3, 241.8, 1344.3, 1369.8],
+      'seal 32': [272.0, 256.2, 1382.6, 1368.2], 'seal 64': [240.0, 224.2, 1350.6, 1368.2], 'index 4': [266.4, 250.5, 1377.0, 1370.5], 'index 8': [245.7, 229.9, 1356.3, 1365.9] }), JSON.stringify(u8.caps));
     check('typo repair: 2 wrong characters in strong tokens, 1 in standard v8, found and confirmed', u8.repair.bad === 0, JSON.stringify(u8.repair));
     check('stealth v4: verifies with its settings; a typo is repaired, except with a 32-bit seal', u8.stealth.every(x => x[3] && x[4]), JSON.stringify(u8.stealth));
     check('stealth v4 with scrypt: wrong seed fails', u8.stealthWrongSeed === null);
+    check('PBKDF2 hash and rounds per stretching: SHA-256 or SHA-512, 600,000 or 2,400,000', u8.pbkdf2.join() === 'SHA-256/600000,SHA-256/2400000,SHA-512/600000,SHA-512/2400000', u8.pbkdf2.join());
+    check('a slower-stretching stealth token that passes a standard check is made again; Decode then skips that stretching only for tokens that pass one',
+      u8.reroll[0] === 2 && u8.reroll[1] === false && u8.reroll[2] && u8.reroll[3] === null, JSON.stringify(u8.reroll));
+    check('the seedless check agrees with the standard checks (random data, older and legacy tokens)', u8.seedless[0] === 0 && u8.seedless[2] && u8.seedless[3] && !u8.seedless[4], JSON.stringify(u8.seedless));
+    check('minimum seal: a stealth token with a shorter seal is named as too short, never accepted', JSON.stringify(u8.minSeal) === JSON.stringify(['Q7ZK3W', '{"tooShort":32}', '{"tooShort":48}', 'Q7ZK3W']), JSON.stringify(u8.minSeal));
   }
 
   // ---------------- UI ----------------
@@ -443,6 +484,13 @@ const oneLine = s => s.replace(/\n/g, ' | ');
     const text = await out();
     await p.click('#tabEncode');
     return text;
+  }
+  // Decode > Advanced > Minimum seal; afterwards back to Encode.
+  async function setMinSeal(label) {
+    await p.click('#tabDecode');
+    if (await p.getAttribute('#verAdvBtn', 'aria-expanded') !== 'true') await p.click('#verAdvBtn');
+    await p.click(`#optMinSeal [role=radio]:has-text("${label}")`);
+    await p.click('#tabEncode');
   }
   async function forge() {
     await p.click('#genBtn'); await p.waitForFunction(() => !document.getElementById('genBtn').disabled);
@@ -482,8 +530,23 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   await p.waitForFunction(() => document.querySelectorAll('.field-row').length === 4);     // rows appear once the dictionary is loaded
   check('default 4 fields use 36.3 of 261.5 bits, field list 7', (await meter()).startsWith('36.3 / 261.5 bits') && (await meter()).includes('list 7'), await meter());
 
+  check('Decode: advanced settings collapsed, minimum seal 48 bits', await p.$eval('#verAdvPanel', x => x.hidden) && (await p.innerText('#verAdvSum')) === '' &&
+    await p.$eval('#optMinSeal [aria-checked=true]', b => b.textContent) === '48 bits');
   let r = await verify(LEGACY.token, LEGACY.seed);
-  check('legacy 44-char token still verifies', r.includes('Verified') && r.includes('Internal ID: 101') && r.includes('Legacy'), oneLine(r));
+  check('legacy 44-char token refused by default: its 24-bit seal is below the minimum', r.includes('Seal too short') && r.includes('24-bit seal, shorter than the minimum seal of 48 bits') && !r.includes('stealth'), oneLine(r));
+  await setMinSeal('24 bits');
+  check('changing the minimum asks to verify again, and shows in the summary', (await out()).includes('Minimum seal is now 24 bits. Verify again') && (await p.innerText('#verAdvSum')).includes('minimum seal 24 bits'), await out());
+  r = await verify(LEGACY.token, LEGACY.seed);
+  check('with minimum seal 24 the legacy token verifies, and says why', r.includes('Verified') && r.includes('Internal ID: 101') && r.includes('Legacy v2 token') && r.includes('Accepted because Minimum seal is set to 24 bits'), oneLine(r));
+  await p.reload();
+  check('minimum seal remembered after reload', await p.$eval('#optMinSeal [aria-checked=true]', b => b.textContent) === '24 bits' && (await p.innerText('#verAdvSum')).includes('minimum seal 24 bits'));
+  await setMinSeal('64 bits');
+  r = await verify(CARD.token, CARD.seed);
+  check('minimum seal 64 refuses a token with the standard 48-bit seal', r.includes('Seal too short') && r.includes('This token has a 48-bit seal, shorter than the minimum seal of 64 bits'), oneLine(r));
+  await p.click('#tabDecode'); await p.focus('#optMinSeal [aria-checked=true]'); await p.keyboard.press('ArrowLeft'); await p.click('#tabEncode');
+  check('arrow keys change the minimum; back at 48 nothing is stored', await p.$eval('#optMinSeal [aria-checked=true]', b => b.textContent) === '48 bits' &&
+    await p.evaluate(() => localStorage.getItem('aegis-min-seal')) === null && (await p.innerText('#verAdvSum')) === '');
+  await p.waitForFunction(() => document.querySelectorAll('.field-row').length === 4);
   r = await verify(OLD_V4, 'aegis-test-seed-2026');
   check('previous v4 format refused', r.includes('Unsupported token format (v4)'), r);
   r = await verify(CARD.token, CARD.seed);
@@ -589,20 +652,27 @@ const oneLine = s => s.replace(/\n/g, ' | ');
     check('advanced settings collapsed by default, all defaults', await p.$eval('#advPanel', x => x.hidden) && await p.getAttribute('#advBtn', 'aria-expanded') === 'false' && (await advSum()) === '');
     await p.click('#advBtn');
     check('advanced panel opens with the defaults chosen', !(await p.$eval('#advPanel', x => x.hidden)) && await p.getAttribute('#advBtn', 'aria-expanded') === 'true' &&
-      [await checked('optKdf'), await checked('optEc'), await checked('optSeal'), await checked('optIdx')].join() === 'PBKDF2,Standard,48 bits,6 chars' && await p.$eval('#advReset', b => b.hidden));
-    check('each choice shows the room it gains or costs', [await delta('optSeal', 2), await delta('optSeal', 3), await delta('optEc', 2), await delta('optIdx', 2), await delta('optKdf', 3)].join() === '+11.3,−20.7,−20.4,+5.6,−4.7',
-      [await delta('optSeal', 2), await delta('optSeal', 3), await delta('optEc', 2), await delta('optIdx', 2), await delta('optKdf', 3)].join());
+      [await checked('optKdf'), await checked('optHash'), await checked('optEc'), await checked('optSeal'), await checked('optIdx')].join() === 'PBKDF2,SHA-256,Standard,48 bits,6 chars' && await p.$eval('#advReset', b => b.hidden));
+    const deltas = async () => [await delta('optSeal', 2), await delta('optSeal', 3), await delta('optEc', 2), await delta('optIdx', 2), await delta('optKdf', 3), await delta('optHash', 2)].join();
+    check('each choice shows the room it gains or costs', await deltas() === '+10.5,−21.5,−21.2,+4.9,−5.5,−5.5', await deltas());
     await opt('optSeal', '32 bits');
-    check('32-bit seal: more room, named in the summary, token out of date', (await meter()).startsWith('36.3 / 272.8') && (await advSum()).includes('32-bit seal') && await stale() && !(await p.$eval('#advReset', b => b.hidden)), await meter());
+    check('32-bit seal: more room, named in the summary, token out of date', (await meter()).startsWith('36.3 / 272.0') && (await advSum()).includes('32-bit seal') && await stale() && !(await p.$eval('#advReset', b => b.hidden)), await meter());
     tok = await forge();
     check('token with a changed setting: 96 hex, v8 checksum', /^[0-9A-F]{96}$/.test(tok) && v8Ok(tok) && !v7Ok(tok), tok);
     check('write hint names the setting', (await p.innerText('#writeHint')).includes('Advanced: 32-bit seal'), await p.innerText('#writeHint'));
     r = await verify(tok, SEED);
-    check('it verifies, names the setting and flags the short seal', ['Verified', 'Location: 1', '96 characters · MIFARE Classic sector · 32-bit seal', '32-bit seal: forging a token takes only'].every(x => r.includes(x)), oneLine(r));
+    check('Decode refuses it by default: 32-bit seal below the minimum', r.includes('Seal too short') && r.includes('This token has a 32-bit seal, shorter than the minimum seal of 48 bits'), oneLine(r));
+    await setMinSeal('32 bits');
+    r = await verify(tok, SEED);
+    check('with minimum seal 32 it verifies, names the setting and says why it was accepted', ['Verified', 'Location: 1', '96 characters · MIFARE Classic sector · 32-bit seal',
+      '32-bit seal: forging a token by guessing takes about 4.3 billion tries. Accepted because Minimum seal is set to 32 bits.'].every(x => r.includes(x)), oneLine(r));
     {
       const i = 40, wrong = tok[i] === '7' ? '8' : '7', typo = tok.slice(0, i) + wrong + tok.slice(i + 1);
       r = await verify(typo, SEED);
       check('v8 typo repaired with the seed', r.includes('Verified') && r.includes(`Typo fixed: character 41 should be ${tok[i]}, not ${wrong}`), oneLine(r));
+      await setMinSeal('48 bits');
+      r = await verify(typo, SEED);
+      check('at minimum seal 48 the same typo gets no repair to a 32-bit seal', !r.includes('Verified') && !r.includes('Typo fixed'), oneLine(r));
     }
     await p.focus('#optSeal [aria-checked=true]'); await p.keyboard.press('ArrowRight');
     check('arrow keys move through an option group', (await checked('optSeal')) === '64 bits' && await p.evaluate(() => document.activeElement.firstChild.textContent) === '64 bits');
@@ -631,15 +701,29 @@ const oneLine = s => s.replace(/\n/g, ' | ');
     const st = await forge();
     r = await verify(st, SEED);
     check('stealth with a 4-character index verifies and names it', ['Verified', 'Key index: Q7ZK', '96 characters · stealth · 4-character index'].every(x => r.includes(x)), oneLine(r));
+    await opt('optSeal', '32 bits');
+    r = await verify(await forge(), SEED);
+    check('stealth with a 32-bit seal: named as too short at the default minimum, not as a wrong seed', r.includes('Seal too short') && r.includes('This stealth token has a 32-bit seal') && !r.includes('wrong seed'), oneLine(r));
+    await opt('optSeal', '48 bits');
     await p.click('#stealthBtn');
     check('stealth off: strong error correction back', (await checked('optEc')) === 'Strong' && (await advSum()).includes('strong error correction'));
 
     await opt('optKdf', 'scrypt');
+    check('scrypt: the PBKDF2 hash is locked to SHA-256', await p.$eval('#optHash [role=radio]:nth-child(2)', b => b.disabled) && (await checked('optHash')) === 'SHA-256' &&
+      (await p.innerText('#optHashHint')).includes('scrypt uses SHA-256'));
     tok = await forge();
     r = await verify(tok, SEED);
     check('scrypt token verifies and names all settings', r.includes('Verified') && r.includes('96 characters · MIFARE Classic sector · scrypt · strong error correction · 4-character index'), oneLine(r));
+    await opt('optKdf', 'PBKDF2 ×4'); await opt('optHash', 'SHA-512');
+    check('SHA-512 with 2,400,000 rounds: named in the summary, explained', (await advSum()).includes('PBKDF2-SHA512 ×4') && (await p.innerText('#optKdfHint')).startsWith('PBKDF2-SHA512 with 2,400,000 rounds'), await advSum());
+    tok = await forge();
+    r = await verify(tok, SEED);
+    check('PBKDF2-SHA512 token verifies and names its stretching', r.includes('Verified') && r.includes('96 characters · MIFARE Classic sector · PBKDF2-SHA512 ×4 · strong error correction · 4-character index'), oneLine(r));
+    await opt('optKdf', 'scrypt'); await opt('optKdf', 'PBKDF2');
+    check('the hash choice comes back after scrypt', (await checked('optHash')) === 'SHA-512' && (await advSum()).includes('PBKDF2-SHA512') && !(await advSum()).includes('×4'), await advSum());
     await p.click('#advReset');
-    check('reset to defaults: empty summary, reset hidden, index back to 6 characters', (await advSum()) === '' && await p.$eval('#advReset', b => b.hidden) && await p.getAttribute('#genKeyIdx', 'maxlength') === '6');
+    check('reset to defaults: empty summary, reset hidden, SHA-256, index back to 6 characters', (await advSum()) === '' && await p.$eval('#advReset', b => b.hidden) &&
+      (await checked('optHash')) === 'SHA-256' && await p.getAttribute('#genKeyIdx', 'maxlength') === '6');
     await p.fill('#genKeyIdx', 'A2B3C4');
     tok = await forge();
     check('defaults give a v7 token again', v7Ok(tok) && (await meter()).startsWith('36.3 / 261.5'), tok);
