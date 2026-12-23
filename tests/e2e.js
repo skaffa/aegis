@@ -743,8 +743,14 @@ const oneLine = s => s.replace(/\n/g, ' | ');
     check('... and wrap around', (await checked('optSeal')) === '48 bits');
 
     await opt('optEc', 'Strong');
+    const boxOf = sel => p.$eval(sel, e => { const b = e.getBoundingClientRect(); return [b.left, b.width]; });
+    const idx6 = await boxOf('#genKeyIdx'), card6 = (await boxOf('#cardType')).join();
     await opt('optIdx', '4 chars');
     check('4-character index: input shortened and limited', await p.inputValue('#genKeyIdx') === 'A2B3' && await p.getAttribute('#genKeyIdx', 'maxlength') === '4');
+    check('a shorter index input leaves Card type where it was', (await boxOf('#genKeyIdx'))[1] < idx6[1] && (await boxOf('#cardType')).join() === card6, `${card6} ${await boxOf('#cardType')}`);
+    await opt('optIdx', '8 chars');
+    check('so does a longer one', (await boxOf('#genKeyIdx'))[1] > idx6[1] && (await boxOf('#cardType')).join() === card6, `${card6} ${await boxOf('#cardType')}`);
+    await opt('optIdx', '4 chars');
     await p.click('#randIdxBtn');
     check('random index has 4 characters', /^[A-Z0-9]{4}$/.test(await p.inputValue('#genKeyIdx')), await p.inputValue('#genKeyIdx'));
     await p.fill('#genKeyIdx', 'Q7ZK');
@@ -937,6 +943,23 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   check('mobile: the bit counts fit their column', await p.$$eval('.field-bits', xs => xs.every(x => x.scrollWidth <= x.clientWidth)), await p.$$eval('.field-bits', xs => xs.map(x => x.textContent).join()));
   await p.setViewportSize({ width: 320, height: 640 });
   check('small phone: no horizontal overflow', await p.evaluate(() => document.documentElement.scrollWidth <= 320));
+  check('small phone: Stealth, Copy and Forge stay on one row; Copy shrinks to its icon and keeps its name', await p.$$eval('.actions > button', bs => new Set(bs.map(b => Math.round(b.getBoundingClientRect().top))).size === 1) &&
+    await p.$eval('#copyBtn', b => b.getBoundingClientRect().width) < 40 && await p.getByRole('button', { name: 'Copy', exact: true }).isVisible());
+  {   // every choice keeps some padding around its text, on any width (Advanced open)
+    if (await p.$eval('#advPanel', x => x.hidden)) await p.click('#advBtn');
+    const cramped = () => p.$$eval('.seg button', bs => bs.filter(b => b.offsetParent).filter(b => {
+      const r = document.createRange(); r.selectNodeContents(b);
+      const text = r.getBoundingClientRect(), box = b.getBoundingClientRect();
+      return text.left < box.left + 4 || text.right > box.right - 4;
+    }).map(b => b.textContent.trim()));
+    const bad = [];
+    for (const w of [1280, 1100, 1040, 1000, 960, 700, 375, 340, 320]) {
+      await p.setViewportSize({ width: w, height: 800 });
+      const c = await cramped();
+      if (c.length) bad.push(`${w}: ${c.join(', ')}`);
+    }
+    check('no choice runs out of room, from 1280 to 320 px wide', bad.length === 0, bad.join(' | '));
+  }
   check('no native dialogs', nativeDialogs.length === 0, nativeDialogs.join(','));
   check('no page errors', errors.length === 0, errors.join(';'));
 

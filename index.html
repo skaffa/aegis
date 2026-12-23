@@ -111,7 +111,12 @@
         /* Keys panel */
         .key-grid { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px 16px; }
         .key-grid .seed { grid-column: 1 / -1; }
-        .index-row { display: flex; gap: 6px; }
+        /* The row keeps room for the longest index (8), so switching lengths never moves Card type.
+           It has the input's font, so the ch units match the input's width formula. */
+        .index-row { display: flex; gap: 6px; font-family: var(--mono); font-weight: 500; font-size: 15px; min-width: calc(8 * 1.42ch + 3ch + 6px + var(--ctl)); }
+        @media (pointer: coarse) { .index-row { font-size: 16px; } }
+        #randIdxBtn { font-family: var(--sans); }   /* its tooltip */
+        .panel.keys { container: keys / inline-size; }
         #genKeyIdx { width: calc(var(--idx-len, 6) * 1.42ch + 3ch); flex: none; font-family: var(--mono); font-weight: 500; letter-spacing: .12em; text-transform: uppercase; }
         #randIdxBtn svg { width: 17px; height: 17px; fill: currentColor; stroke: none; }
 
@@ -135,6 +140,11 @@
         .adv-note { flex: 1 1 260px; font-size: 12.5px; line-height: 1.45; color: var(--ink-2); }
         .btn-link { height: auto; padding: 0; font-size: 13px; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; }
         .btn-link:hover { color: var(--ink); }
+        @container keys (max-width: 509px) {   /* narrow panel (page width 960-1110px): Card type below the index, Advanced labels above their choices */
+            .key-grid { grid-template-columns: minmax(0, 1fr); }
+            .adv-grid { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+            .adv-grid > .lbl { padding-top: 8px; }
+        }
 
         /* Data fields */
         .meter-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
@@ -325,6 +335,11 @@
         @media (max-width: 350px) {
             .top { column-gap: 8px; }
             .brand { gap: 8px; font-size: 17px; }
+            #cardType small { display: none; }   /* "MIFARE Classic 96" no longer fits its half */
+        }
+        @media (max-width: 356px) {   /* Stealth, Copy and Forge need 321px: on narrower rows Copy shows only its icon, so they stay on one line */
+            #copyBtn { width: var(--ctl); padding: 0; }
+            #copyBtn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
         }
         @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
     </style>
@@ -443,7 +458,7 @@
                 <button type="button" class="switch" id="stealthBtn" role="switch" aria-checked="false" aria-describedby="stealthTip" data-tip="Looks like random data; only checkable with the seed"><span class="knob" aria-hidden="true"></span>Stealth</button>
                 <span id="stealthTip" hidden>Stealth tokens look like random data and can only be checked with the seed.</span>
                 <button type="button" class="btn-line" id="copyBtn" disabled>
-                    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"/></svg>Copy
+                    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"/></svg><span>Copy</span>
                 </button>
                 <button type="button" class="btn-primary" id="genBtn">Forge token</button>
             </div>
