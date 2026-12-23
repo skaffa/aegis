@@ -9,8 +9,11 @@ const PAGE = 'file://' + path.resolve(__dirname, '..', 'index.html');
 const LEGACY = { token: 'EB98E899E99E5235178060F38CF91DA411C4D28ADF26', seed: 'legacy-seed' };
 // A v4 token (previous format, never issued): must be refused as unsupported.
 const OLD_V4 = '4C3D7BB2A85B11B6ED12CA7EB812505BDCA39F46282F59409D79930DAEC3A3DE55194E8BE6E74C80893584E2779C22BF';
-// The v5 test token written to sector 15 of the test MIFARE card (seed aegis-test-seed-2026, index TEST01).
-const CARD = { token: '565F644427015E623576E846A7303AD85CD59D646301403F6D6A004727625E941DA684A30DA2EE33D1A34A667FF37CF4', seed: 'aegis-test-seed-2026' };
+// Sector 15 of the test MIFARE card (seed aegis-test-seed-2026, index TEST01): the v7 token written on 23-12-2026,
+// read back from the card, and the v5 token it held before (same fields).
+const CARD = { token: 'B2E208ED80A9E0CF475B52037CD61C40D9E1508641E1F248E0C39365A040926B531E6638EB5F9F4117D04A1F3A0AB857', seed: 'aegis-test-seed-2026' };
+const CARD_V5 = '565F644427015E623576E846A7303AD85CD59D646301403F6D6A004727625E941DA684A30DA2EE33D1A34A667FF37CF4';
+const CARD_FIELDS = ['Internal ID: 101', 'Version: 1.0', 'Project Type: 10', 'Location: 1', 'Expiry Date: 31-12-2027', 'Name / Label: TEST CARD'];
 // Older-format tokens made before v6 (seed fixture-seed-2026, index FIX0K5, forged 01-01-2027 03:25:45 UTC).
 const OLD = {
   seed: 'fixture-seed-2026',
@@ -231,7 +234,7 @@ const oneLine = s => s.replace(/\n/g, ' | ');
     }
     for (const len of [96, 374]) for (const c of '0F') for (let i = 0; i < len; i++) for (const d of '0123456789ABCDEF') if (d !== c) blanks.push(c.repeat(i) + d + c.repeat(len - i - 1));
     check('blank, repeating and near-blank data never pass the v7 checksum', blanks.every(h => !v7Ok(h)), String(blanks.filter(v7Ok).length));
-    const older = [OLD_V4, CARD.token, OLD.s1classic, OLD.v5sticker, V6_VECTOR.classic, V6_VECTOR.sticker];
+    const older = [OLD_V4, CARD_V5, OLD.s1classic, OLD.v5sticker, V6_VECTOR.classic, V6_VECTOR.sticker];
     check('tokens made before v7 never pass the v7 checksum', older.every(h => !v7Ok(h)));
   }
   // The v6 checksum constant: no single wrong character and no swapped neighbours turn a token of one version into a valid token of the other.
@@ -309,10 +312,10 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   check('legacy 44-char token still verifies', r.includes('Verified') && r.includes('Internal ID: 101') && r.includes('Legacy'), oneLine(r));
   r = await verify(OLD_V4, 'aegis-test-seed-2026');
   check('previous v4 format refused', r.includes('Unsupported token format (v4)'), r);
-  if (CARD.token) {
-    r = await verify(CARD.token, CARD.seed);
-    check('token on the test card verifies', r.includes('Verified') && r.includes('Name / Label: TEST CARD'), oneLine(r));
-  }
+  r = await verify(CARD.token, CARD.seed);
+  check('v7 token on the test card verifies with all fields', r.includes('Verified') && CARD_FIELDS.every(x => r.includes(x)) && v7Ok(CARD.token), oneLine(r));
+  r = await verify(CARD_V5, CARD.seed);
+  check('v5 token the test card held before still verifies', r.includes('Verified') && CARD_FIELDS.every(x => r.includes(x)), oneLine(r));
   const oldExpect = ['Internal ID: 4242', 'Expiry Date: 31-12-2028', 'Name / Label: JAN DE VRIES', 'Flag 2: Yes', 'Forged 01-01-2027 '];   // time of day depends on the browser's time zone
   r = await verify(OLD.v5sticker, OLD.seed);
   check('v5 sticker token still verifies', [...oldExpect, 'Version: 2.1', 'Valid From: 21-02-2107', 'Amount: -1.250,50', 'Number A: -7', 'Note: SPARE PARTS - BATCH 7/2026', '374 characters · NFC sticker'].every(x => r.includes(x)), oneLine(r));

@@ -179,13 +179,15 @@ v4 tokens (the previous 96/392-character format) are refused as unsupported; onl
 - **Tokens can be copied by design.** They are deliberately not tied to a card or its ID, so the same token verifies wherever it is read: chip, QR code or sticker.
 - **Test seed:** `aegis-test-seed-2026` (index `TEST01`) is published here and used for the test token below. Never use it for real cards.
 
-Test token (v5, still verifies; MIFARE size; Internal ID 101, Version 1.0, Project Type 10, Location 1, Expiry Date 31-12-2027, Name / Label TEST CARD), as the three blocks of sector 15:
+Test token (v7, MIFARE size, forged 23-12-2026; Internal ID 101, Version 1.0, Project Type 10, Location 1, Expiry Date 31-12-2027, Name / Label TEST CARD), as the three blocks of sector 15 of the test card:
 
 ```
-565F644427015E623576E846A7303AD8
-5CD59D646301403F6D6A004727625E94
-1DA684A30DA2EE33D1A34A667FF37CF4
+B2E208ED80A9E0CF475B52037CD61C40
+D9E1508641E1F248E0C39365A040926B
+531E6638EB5F9F4117D04A1F3A0AB857
 ```
+
+It uses 81.0 of the 261.5 bits. The card held a v5 token with the same fields before (`565F6444…7CF4`, in `tests/e2e.js`); that one still verifies.
 
 ## Tests
 
