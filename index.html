@@ -429,6 +429,19 @@
 
         /* QR code dialog */
         dialog.qr-dialog { width: min(440px, calc(100% - 32px)); }
+        /* confirmation: a question, what it changes (old values struck through), Cancel and the action */
+        dialog.confirm-dialog { width: min(460px, calc(100% - 32px)); }
+        .cf-body { padding: 20px 22px 18px; }
+        .cf-body h2 { font-size: 18px; font-weight: 700; letter-spacing: -.015em; overflow-wrap: anywhere; }
+        .cf-body > p { margin-top: 6px; font-size: 14px; color: var(--ink-2); }
+        .cf-changes { margin-top: 12px; max-height: min(44vh, 300px); overflow-y: auto; border-top: 1px solid var(--rule); }
+        .cf-changes div { display: grid; grid-template-columns: minmax(0, 8.5rem) minmax(0, 1fr); gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--rule); font-size: 13.5px; }
+        .cf-changes dt { font-weight: 600; }
+        .cf-changes dd { margin: 0; overflow-wrap: anywhere; }
+        .cf-changes .was { color: var(--ink-3); text-decoration: line-through; }
+        .cf-changes .none { color: var(--ink-3); }
+        .cf-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+        .cf-actions button { padding: 0 16px; }
         .qr-head { display: flex; align-items: center; gap: 10px; padding: 12px 12px 0 20px; }
         .qr-head h2 { margin-right: auto; font-size: 18px; font-weight: 700; letter-spacing: -.015em; }
         .qr-pos { font: 500 13px var(--mono); color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -463,6 +476,7 @@
             .meter-unit { display: none; }
             .menu { width: min(290px, calc(100vw - 40px)); }
             .dlg-body dl div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+            .cf-changes div { grid-template-columns: minmax(0, 1fr); gap: 1px; }
             .actions { flex-wrap: wrap; }
         }
         @media (max-width: 400px) {   /* the bit readout gets a row of its own, right above the meter bar */
@@ -775,6 +789,18 @@
         </div>
     </dialog>
 
+    <dialog id="confirmDialog" class="confirm-dialog" role="alertdialog" aria-labelledby="confirmTitle" aria-describedby="confirmText">
+        <div class="cf-body">
+            <h2 id="confirmTitle"></h2>
+            <p id="confirmText"></p>
+            <dl class="cf-changes" id="confirmChanges"></dl>
+            <div class="cf-actions">
+                <button type="button" class="btn-line" id="confirmCancel">Cancel</button>
+                <button type="button" class="btn-primary" id="confirmOk"></button>
+            </div>
+        </div>
+    </dialog>
+
     <div id="printArea" aria-hidden="true"></div>
 
     <dialog id="helpDialog" aria-labelledby="helpTitle">
@@ -820,7 +846,7 @@
             <h3>QR code, setups and batch</h3>
             <dl>
                 <div><dt>QR code</dt><dd>The button on the card shows the token as a QR code, to scan with a phone or download as SVG or PNG. Print makes a card-size label: the code with the hex beside it</dd></div>
-                <div><dt>Setups</dt><dd>The bookmark above the fields saves card type, stealth, advanced settings, key index and fields in this browser, or copies them as a link. Never the seed</dd></div>
+                <div><dt>Setups</dt><dd>The bookmark above the fields saves card type, stealth, advanced settings, key index and fields in this browser, or copies them as a link. Never the seed. Loading one over a changed form asks first and lists what would change</dd></div>
                 <div><dt>Batch</dt><dd>Many tokens from the Encode form: count a number field up, or paste a list with field names on the first line. Standard tokens share one key stretching, so 1,000 take seconds; each stealth token needs its own. Copy all, CSV, labels, or QR codes one by one</dd></div>
             </dl>
             <h3>Older tokens</h3>
@@ -3013,6 +3039,43 @@ function renderVerified(box, rows, timestamp, legacy, size = '', note = '', sett
     box.replaceChildren(...parts);
 }
 
+/* A question with two answers, in place of the browser's confirm(); resolves true or false.
+ * Escape, a click outside and Cancel all say no. Focus starts on Cancel, so nothing changes by
+ * accident, and goes back where it was. changes: [what, now, then] rows, null for "not there". */
+let confirmDone = null;
+function confirmDialog({ title, text, changes = [], ok }) {
+    confirmDone?.(false);                                  // a question still open is answered no
+    const dlg = $('confirmDialog'), back = document.activeElement;
+    $('confirmTitle').textContent = title;
+    $('confirmText').textContent = text;
+    $('confirmChanges').replaceChildren(...changes.map(([what, now, then]) => {
+        const row = el('div'), dd = el('dd');
+        dd.append(now === null ? el('span', '—', 'none') : el('span', now, 'was'), ' → ', then === null ? el('span', 'removed', 'none') : then);
+        row.append(el('dt', what), dd);
+        return row;
+    }));
+    $('confirmChanges').hidden = !changes.length;
+    $('confirmOk').textContent = ok;
+    return new Promise(resolve => {
+        confirmDone = answer => {
+            confirmDone = null;
+            if (dlg.open) dlg.close();
+            if (back?.isConnected && back !== document.body) back.focus();
+            resolve(answer);
+        };
+        dlg.showModal();
+        $('confirmChanges').scrollTop = 0;
+        $('confirmCancel').focus();
+    });
+}
+$('confirmOk').addEventListener('click', () => confirmDone?.(true));
+$('confirmCancel').addEventListener('click', () => confirmDone?.(false));
+$('confirmDialog').addEventListener('cancel', e => { e.preventDefault(); confirmDone?.(false); });          // Escape
+$('confirmDialog').addEventListener('click', e => { if (e.target === $('confirmDialog')) confirmDone?.(false); });   // the backdrop
+// Closed some other way (a phone's back gesture): no. The check skips the close event of a question
+// already answered when the next one opened at once.
+$('confirmDialog').addEventListener('close', () => { if (!$('confirmDialog').open) confirmDone?.(false); });
+
 /* ---------------- Key index input ---------------- */
 
 const idxInput = $('genKeyIdx');
@@ -3311,7 +3374,7 @@ menu.addEventListener('keydown', e => {
 document.addEventListener('pointerdown', e => {
     if (!menu.hidden && !menu.contains(e.target) && !menuBtn.contains(e.target)) closeMenu(false);
     if (!bitsPop.hidden && !bitsPop.contains(e.target) && !bitsBtn.contains(e.target)) closeBits(false);
-    if (!setupsPop.hidden && !setupsPop.contains(e.target) && !setupsBtn.contains(e.target) && !$('toast').contains(e.target)) closeSetups(false);
+    if (!setupsPop.hidden && !setupsPop.contains(e.target) && !setupsBtn.contains(e.target) && !$('toast').contains(e.target) && !$('confirmDialog').contains(e.target)) closeSetups(false);
 });
 
 /* ---------------- Bit breakdown (popover from the meter readout) ---------------- */
@@ -3705,11 +3768,43 @@ function updateSaveBtn() {
     btn.disabled = !name;
     setLabel(btn, savedSetups().some(e => e.name === name) ? 'Replace' : 'Save');
 }
-function loadSetup(entry) {
+async function loadSetup(entry) {
+    const setup = cleanSetup(entry.setup);
+    if (!await confirmLoad(setup, `Load “${entry.name}”?`)) return;
     const before = currentSetup();
-    applySetup(cleanSetup(entry.setup));
+    applySetup(setup);
     closeSetups();
     toast(`Loaded “${entry.name}”`, 'info', { label: 'Undo', run: () => applySetup(before) });
+}
+
+/* Loading a setup replaces the form, so it asks first: unless the form is as the page starts (the
+ * fields below, defaults, the key index of the page) or already holds that setup, when nothing is
+ * lost. The question lists what would change. */
+const START_FIELDS = [[0, '101'], [1, '1.0'], [2, '10'], [3, '1']];    // the fields the page starts with
+const setupKey = st => { const c = cleanSetup(st); c.fields.sort((a, b) => a[0] - b[0]); return JSON.stringify(c); };   // the form keeps fields in catalogue order
+const startSetupKey = () => setupKey({ card: PROFILES[0].id, stealth: false, settings: DEFAULT_SETTINGS, index: idxInput.defaultValue, fields: START_FIELDS });
+function confirmLoad(setup, title) {
+    const now = currentSetup();
+    if (setupKey(now) === setupKey(setup) || setupKey(now) === startSetupKey()) return Promise.resolve(true);
+    return confirmDialog({ title, ok: 'Load setup', changes: setupChanges(cleanSetup(now), setup),
+        text: 'It replaces what is in the form now. The seed stays as it is.' });
+}
+// What loading setup b over setup a changes: [what, now, then]; null where a field is not there.
+function setupChanges(a, b) {
+    const out = [], card = id => PROFILES.find(p => p.id === id).name, onOff = v => v ? 'On' : 'Off';
+    const adv = st => settingsSummary(st.settings).join(', ') || 'Defaults';
+    if (a.card !== b.card) out.push(['Card type', card(a.card), card(b.card)]);
+    if (a.stealth !== b.stealth) out.push(['Stealth', onOff(a.stealth), onOff(b.stealth)]);
+    if (adv(a) !== adv(b)) out.push(['Advanced', adv(a), adv(b)]);
+    if (a.index !== b.index) out.push(['Key index', a.index || '(empty)', b.index || '(empty)']);
+    const va = new Map(a.fields), vb = new Map(b.fields);
+    const shown = v => v === undefined ? 'Yes' : v === '' ? '(empty)' : v;          // a flag has no value
+    for (const f of FIELDS) {
+        if (!va.has(f.code) && !vb.has(f.code)) continue;
+        if (va.has(f.code) && vb.has(f.code) && va.get(f.code) === vb.get(f.code)) continue;
+        out.push([f.name, va.has(f.code) ? shown(va.get(f.code)) : null, vb.has(f.code) ? shown(vb.get(f.code)) : null]);
+    }
+    return out;
 }
 function deleteSetup(name) {
     const list = savedSetups(), at = list.findIndex(e => e.name === name);
@@ -3757,18 +3852,27 @@ function setupFromLink(hash) {
     return cleanSetup({ card: q.get('card'), stealth: q.get('stealth') === '1', settings: { kdf, ec, seal, idx }, index: q.get('index') || '',
         fields: q.getAll('f').map(f => { const dot = f.indexOf('.'); return dot < 0 ? [Number(f)] : [Number(f.slice(0, dot)), f.slice(dot + 1)]; }) });
 }
-// Opening a setup link fills in the form (the seed stays empty), then the address goes back to #encode.
-function applySetupLink() {
-    if (!location.hash.startsWith('#setup:')) return false;
+// Opening a setup link fills in the form (the seed stays empty), and the address goes back to #encode
+// (or #batch). The setup in the address: undefined if there is none, null (said so) if unreadable.
+function setupInHash() {
+    if (!location.hash.startsWith('#setup:')) return undefined;
     const setup = setupFromLink(location.hash);
     showView(inBatch() ? TAB_BATCH : TAB_ENCODE);
-    if (!setup) { toast('This setup link could not be read.', 'error'); return false; }
-    const before = rows.length ? currentSetup() : null;
+    if (!setup) toast('This setup link could not be read.', 'error');
+    return setup;
+}
+function loadLinkedSetup(setup, before) {
     applySetup(setup);
     toast('Setup loaded from the link. Enter the seed to forge.', 'info', before ? { label: 'Undo', run: () => applySetup(before) } : null);
-    return true;
 }
-window.addEventListener('hashchange', () => { if (location.hash.startsWith('#setup:')) TEXT_READY.then(applySetupLink, () => {}); });
+// A link opened in a page already open (pasted in the address bar): ask before replacing the form.
+window.addEventListener('hashchange', () => {
+    if (!location.hash.startsWith('#setup:')) return;
+    TEXT_READY.then(async () => {
+        const setup = setupInHash();
+        if (setup && await confirmLoad(setup, 'Load the setup from this link?')) loadLinkedSetup(setup, currentSetup());
+    }, () => {});
+});
 $('setupLinkBtn').addEventListener('click', async () => {
     const ok = await copyText(setupLink(currentSetup()));
     toast(ok ? 'Setup link copied. It holds the fields and their values, never the seed.' : 'Copy failed: this browser blocked the clipboard.', ok ? 'info' : 'error');
@@ -3792,7 +3896,7 @@ setupsBtn.addEventListener('click', () => setupsPop.hidden ? openSetups() : clos
 $('setupsClose').addEventListener('click', () => closeSetups());
 setupsPop.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); closeSetups(); } });
 setupsPop.addEventListener('focusout', e => {
-    if (e.relatedTarget && !setupsPop.contains(e.relatedTarget) && e.relatedTarget !== setupsBtn && !$('toast').contains(e.relatedTarget)) closeSetups(false);
+    if (e.relatedTarget && !setupsPop.contains(e.relatedTarget) && e.relatedTarget !== setupsBtn && !$('toast').contains(e.relatedTarget) && !$('confirmDialog').contains(e.relatedTarget)) closeSetups(false);
 });
 
 /* ---------------- QR code: dialog, downloads, printed labels ---------------- */
@@ -4814,11 +4918,9 @@ showIdle();
 
 // Starting fields: the same data the old fixed form had (once the text dictionary is loaded).
 TEXT_READY.then(() => {
-    if (applySetupLink()) return;                  // opened from a setup link
-    addFieldRow(FIELDS[0], '101');
-    addFieldRow(FIELDS[1], '1.0');
-    addFieldRow(FIELDS[2], '10');
-    addFieldRow(FIELDS[3], '1');
+    const linked = setupInHash();
+    if (linked) { loadLinkedSetup(linked, null); return; }       // opened from a setup link
+    for (const [code, value] of START_FIELDS) addFieldRow(FIELDS[code], value);
 }, e => {
     console.error(e);
     $('genBtn').disabled = $('addFieldBtn').disabled = $('batchBtn').disabled = true;

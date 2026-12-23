@@ -1053,9 +1053,30 @@ const oneLine = s => s.replace(/\n/g, ' | ');
     await p.keyboard.press('Escape');
     await removeField('Name / Label');
     await p.click('#stealthBtn');
+    // the form now differs from the page's start and from the setup: loading asks first (a custom dialog)
+    const first = p.locator('.field-row input').first(), firstValue = await first.inputValue();
+    await first.fill('4242');
+    const asked = () => p.$eval('#confirmDialog', d => d.open);
+    const changes = () => p.$$eval('#confirmChanges div', r => r.map(x => x.innerText.replace(/\s+/g, ' ')));
     await p.click('#setupsBtn');
     await p.click('#setupList .sp-load');
-    check('loading a setup brings its fields and stealth back', await p.$eval('#stealthBtn', b => b.getAttribute('aria-checked')) === 'true' && await inputOf('Name / Label').inputValue() === 'TEST CARD');
+    const listed = await changes();
+    check('loading a setup over a changed form asks first, Cancel focused, listing what changes', await asked() && await p.innerText('#confirmTitle') === 'Load “Members”?'
+      && await p.evaluate(() => document.activeElement.id) === 'confirmCancel' && listed.includes('Stealth Off → On') && listed.includes('Name / Label — → TEST CARD')
+      && listed.some(x => x.endsWith('4242 → ' + firstValue)), listed.join(' | '));
+    await p.keyboard.press('Escape');
+    check('Escape keeps the form as it was and the setups open', !await asked() && await first.inputValue() === '4242' && await p.$eval('#stealthBtn', b => b.getAttribute('aria-checked')) === 'false'
+      && !await p.$eval('#setupsPop', x => x.hidden) && await p.evaluate(() => document.activeElement.classList.contains('sp-load')));
+    await p.click('#setupList .sp-load');
+    await p.click('#confirmCancel');
+    check('Cancel keeps the form as it was', !await asked() && await first.inputValue() === '4242');
+    await p.click('#setupList .sp-load');
+    await p.click('#confirmOk');
+    check('loading a setup brings its fields and stealth back', !await asked() && await p.$eval('#stealthBtn', b => b.getAttribute('aria-checked')) === 'true' && await inputOf('Name / Label').inputValue() === 'TEST CARD'
+      && await first.inputValue() === firstValue && (await p.innerText('#toast')).includes('Loaded “Members”'));
+    await p.click('#setupsBtn');
+    await p.click('#setupList .sp-load');
+    check('loading the setup the form already holds does not ask', !await asked() && await p.$eval('#setupsPop', x => x.hidden));
     await p.click('#setupsBtn');
     await p.click('#setupList .sp-del');
     check('a deleted setup can be brought back with Undo', await p.$$eval('#setupList .sp-item', x => x.length) === 0 && (await p.innerText('#toast')).includes('Undo'));
@@ -1068,7 +1089,27 @@ const oneLine = s => s.replace(/\n/g, ' | ');
     await q.waitForFunction(() => document.querySelectorAll('.field-row').length === 5);
     check('a setup link opens with its fields, stealth on, the seed empty, in the Encode view', await q.$eval('#stealthBtn', b => b.getAttribute('aria-checked')) === 'true'
       && await q.inputValue('#genKey') === '' && await q.evaluate(() => location.hash) === '#encode' && (await q.innerText('#fieldList')).includes('Name / Label'));
+    // the same link pasted into this page after a change: asks; Cancel keeps the form, Load brings the link's setup
+    const qFirst = q.locator('.field-row input').first();
+    await qFirst.fill('777');
+    const paste = () => q.evaluate(l => { location.hash = l.slice(l.indexOf('#')); }, link).then(() => q.waitForFunction(() => document.getElementById('confirmDialog').open));
+    await paste();
+    check('a setup link opened in a changed page asks first', await q.innerText('#confirmTitle') === 'Load the setup from this link?');
+    await q.click('#confirmCancel');
+    check('Cancel keeps the page as it was and tidies the address', await qFirst.inputValue() === '777' && await q.evaluate(() => location.hash) === '#encode');
+    await paste();
+    await q.click('#confirmOk');
+    check('Load setup brings the link\'s setup', await qFirst.inputValue() === firstValue && (await q.innerText('#toast')).includes('Setup loaded from the link'));
     await q.close();
+    const q3 = await ctx.newPage();
+    q3.on('pageerror', e => qErrors.push(e.message));
+    await q3.goto(PAGE);
+    await q3.waitForFunction(() => document.querySelectorAll('.field-row').length === 4);
+    await q3.click('#setupsBtn');
+    await q3.click('#setupList .sp-load');
+    check('loading a setup over the form the page starts with does not ask', !await q3.$eval('#confirmDialog', d => d.open) && await q3.$eval('#stealthBtn', b => b.getAttribute('aria-checked')) === 'true'
+      && (await q3.innerText('#toast')).includes('Loaded “Members”'));
+    await q3.close();
     const q2 = await ctx.newPage();
     q2.on('pageerror', e => qErrors.push(e.message));
     await q2.goto(PAGE + '#setup:card=nope');
