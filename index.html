@@ -107,8 +107,26 @@
         .key-grid { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px 16px; }
         .key-grid .seed { grid-column: 1 / -1; }
         .index-row { display: flex; gap: 6px; }
-        #genKeyIdx { width: 11.5ch; flex: none; font-family: var(--mono); font-weight: 500; letter-spacing: .12em; text-transform: uppercase; }
+        #genKeyIdx { width: calc(var(--idx-len, 6) * 1.42ch + 3ch); flex: none; font-family: var(--mono); font-weight: 500; letter-spacing: .12em; text-transform: uppercase; }
         #randIdxBtn svg { width: 17px; height: 17px; fill: currentColor; stroke: none; }
+
+        /* Advanced settings */
+        .adv { margin-top: 14px; padding-top: 8px; border-top: 1px solid var(--rule); }
+        .adv-toggle { height: 30px; margin-left: -6px; padding: 0 8px 0 4px; gap: 5px; font-size: 13.5px; color: var(--ink-2); }
+        .adv-toggle:hover { color: var(--ink); background: var(--track); }
+        .adv-toggle .chev { width: 15px; height: 15px; transition: transform .15s; }
+        .adv-toggle[aria-expanded=true] .chev { transform: rotate(90deg); }
+        .adv-sum { font-weight: 500; color: var(--accent); white-space: normal; text-align: left; }
+        .adv-grid { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 10px 14px; margin-top: 8px; }
+        .adv-grid > .lbl { margin: 0; padding-top: 9px; }
+        .adv-hint { margin-top: 4px; font-size: 12.5px; line-height: 1.4; color: var(--ink-3); }
+        .seg button:disabled { opacity: .45; }
+        .seg .delta { font: 500 11.5px var(--mono); color: var(--ink-3); }
+        .seg .delta.gain { color: light-dark(#2f7d4a, #6cc58b); }
+        .adv-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 16px; flex-wrap: wrap; margin-top: 12px; }
+        .adv-note { flex: 1 1 260px; font-size: 12.5px; line-height: 1.45; color: var(--ink-2); }
+        .btn-link { height: auto; padding: 0; font-size: 13px; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; }
+        .btn-link:hover { color: var(--ink); }
 
         /* Data fields */
         .meter-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
@@ -230,6 +248,9 @@
             #helpBtn span { display: none; }
             .panel { padding: 14px 14px 16px; border-radius: 12px; }
             .key-grid { grid-template-columns: minmax(0, 1fr); }
+            .adv-grid { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+            .adv-grid > .lbl { padding-top: 8px; }
+            .seg .delta { display: none; }
             .field-row { grid-template-columns: 92px minmax(0, 1fr) 50px 30px; gap: 6px; }
             .field-name { font-size: 13px; }
             .meter-extra, .meter-unit { display: none; }
@@ -283,6 +304,27 @@
                 <div>
                     <div class="lbl" id="cardTypeLabel">Card type</div>
                     <div class="seg" id="cardType" role="radiogroup" aria-labelledby="cardTypeLabel"></div>
+                </div>
+            </div>
+            <div class="adv">
+                <button type="button" class="adv-toggle" id="advBtn" aria-expanded="false" aria-controls="advPanel">
+                    <svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg>Advanced<span class="adv-sum" id="advSum"></span>
+                </button>
+                <div id="advPanel" hidden>
+                    <div class="adv-grid">
+                        <div class="lbl" id="optKdfLabel">Key stretching</div>
+                        <div><div class="seg" id="optKdf" role="radiogroup" aria-labelledby="optKdfLabel" aria-describedby="optKdfHint"></div><p class="adv-hint" id="optKdfHint"></p></div>
+                        <div class="lbl" id="optEcLabel">Error correction</div>
+                        <div><div class="seg" id="optEc" role="radiogroup" aria-labelledby="optEcLabel" aria-describedby="optEcHint"></div><p class="adv-hint" id="optEcHint"></p></div>
+                        <div class="lbl" id="optSealLabel">Seal</div>
+                        <div><div class="seg" id="optSeal" role="radiogroup" aria-labelledby="optSealLabel" aria-describedby="optSealHint"></div><p class="adv-hint" id="optSealHint"></p></div>
+                        <div class="lbl" id="optIdxLabel">Key index</div>
+                        <div><div class="seg" id="optIdx" role="radiogroup" aria-labelledby="optIdxLabel" aria-describedby="optIdxHint"></div><p class="adv-hint" id="optIdxHint"></p></div>
+                    </div>
+                    <div class="adv-foot">
+                        <p class="adv-note" id="advNote"></p>
+                        <button type="button" class="btn-link" id="advReset" hidden>Reset to defaults</button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -375,6 +417,15 @@
             </dl>
             <h3>Stealth</h3>
             <p>A stealth token has no marker, no checksum and no readable index. Every byte is random or derived from the seed, so without the seed nobody, not even a custom tool, can tell it from random data. MIFARE tokens stay 96 characters (241.8 bits for fields); sticker tokens are only as long as the data needs, plus a random extra. Decode recognises them once the seed is entered. A typo is then repaired and reported if it is a single character outside the first 8; the key index appears only after verifying.</p>
+            <h3>Advanced settings</h3>
+            <p>Under Advanced on the Encode side. The defaults give the tokens described above. Any other choice is stored in the token (4.7 bits), so Decode needs nothing else, but copies of this page from before v8 cannot verify such a token.</p>
+            <dl>
+                <div><dt>Key stretching</dt><dd>PBKDF2 with 600,000 rounds (the default), with 2,400,000 rounds (4 times the work to guess the seed), or scrypt with 32 MB of memory per try (far more costly on graphics cards and custom chips). A seed is only as hard to guess as the weakest stretching any of its tokens used</dd></div>
+                <div><dt>Error correction</dt><dd>Strong replaces the checksum with 7 check characters (sticker: 9) that repair any 2 wrong characters, even without the seed. Other damage passes the check about 1 in 268 million times (sticker: 1 in 69 billion); with 3 or more wrong characters a repair may be suggested that the seal then rejects. Costs 20.4 bits (sticker: 27.0); not for stealth tokens</dd></div>
+                <div><dt>Seal</dt><dd>32, 48 (the default) or 64 bits: about 4.3 billion, 2.8 × 10¹⁴ or 1.8 × 10¹⁹ tries to forge a token by guessing. The length is stored in the token, so a forger can choose it too: Decode names any seal other than 48 bits and flags a 32-bit one</dd></div>
+                <div><dt>Key index</dt><dd>4, 6 (the default) or 8 characters</dd></div>
+            </dl>
+            <p>A stealth token cannot show its settings, so Decode tries each key stretching in turn, which makes verifying slower. A stealth token with a 32-bit seal is not repaired when mistyped.</p>
             <h3>Older tokens</h3>
             <p>Tokens from before v7 (standard v5 and v6, stealth v1 and v2), and 44-character tokens from the first version of the page, can still be verified.</p>
             <p style="margin-top: 20px"><button type="button" class="btn-line" id="helpClose">Close</button></p>
@@ -385,7 +436,8 @@
 'use strict';
 
 /* =====================================================================
- * Current format: v7 ("v7 token" below), with stealth v3. Older formats are kept for
+ * Current format: v7 ("v7 token" below), with stealth v3; with changed advanced settings, v8
+ * and stealth v4 ("v8 token", "Stealth tokens"). Older formats are kept for
  * verifying only: v6 ("v6 standard token"), stealth v1 and v2, and v5, described here.
  *
  * TOKEN FORMAT v5. Two sizes, identical layout; only the field space differs
@@ -494,10 +546,41 @@ const STEALTH = {
     SIZES: { classic: { fit: 48, pad: 0 }, sticker: { fit: 189, pad: 16 } }
 };
 const STEALTH_FRAME = STEALTH.SALT_BYTES + STEALTH.SEAL_BYTES;
+/* Stealth v4: a stealth token with changed advanced settings (key stretching, seal size, key
+ * index length; error correction does not apply). Frame: salt (32 bits), seal (32, 48 or 64),
+ * ciphertext. Plaintext: one integer from the entropy coder: index length (1 of 3), key index,
+ * then the v7 body. Keys: the chosen stretch of the seed (salt "aegis-crypto-forge/stealth/" +
+ * the token's salt for PBKDF2 600k, else with the stretch's name in between), HKDF "aegis/s4/...";
+ * the seal covers the settings. Nothing in the token says which stretch or seal size: the decoder
+ * tries each (the standard stretch first). A sticker token is as long as its data needs plus
+ * 0-16 random bytes; every field combination fits with every setting (186-192 bytes before the
+ * random part, by setting). */
+const STEALTH_V4 = { SIZES: { classic: { fit: 48, pad: 0 }, sticker: { fit: 192, pad: 16 } } };   // fit: the largest
+const WORST_BODY_BITS = 1396;           // the largest possible body: 15 fields (1364.5 bits) and the timestamp (tests check it)
 const SET_CHANCE_SIZE = 23;             // v7 field-set prior: one chance per catalogue field
 const STEALTH_MIN_BYTES = 19;           // frame + index, timestamp and field set (v1: 148 bits; v2: 66.2; v3: about 64)
-const STEALTH_MAX_BYTES = Math.max(...Object.values(STEALTH.SIZES).map(z => z.fit + z.pad));
+const STEALTH_MAX_BYTES = Math.max(...[STEALTH, STEALTH_V4].flatMap(v => Object.values(v.SIZES).map(z => z.fit + z.pad)));
 let stealthOn = false;
+
+/* Advanced settings (Encode > Advanced). The defaults (the first of each) give a v7 token or a
+ * stealth v3 token; any other choice gives a v8 token or a stealth v4 token, which carries the
+ * choice so that Decode needs nothing extra. */
+const KDFS = [                                          // key stretching of the seed
+    { name: 'PBKDF2', label: 'pbkdf2-600k', iterations: FMT.KDF_ITERATIONS },      // PBKDF2-SHA256
+    { name: 'PBKDF2 ×4', label: 'pbkdf2-2400k', iterations: 2400000 },
+    { name: 'scrypt', label: 'scrypt-32m', scrypt: { N: 32768, r: 8, p: 1 } }        // 32 MiB per try
+];
+const EC_MODES = ['Standard', 'Strong'];               // error correction (standard tokens only)
+const SEAL_SIZES = [48, 32, 64];                       // seal bits
+const INDEX_SIZES = [6, 4, 8];                         // key index characters
+const DEFAULT_SETTINGS = Object.freeze({ kdf: 0, ec: 0, seal: 0, idx: 0 });   // option numbers
+let settings = { ...DEFAULT_SETTINGS };
+const isDefault = s => !s.kdf && !s.ec && !s.seal && !s.idx;
+const comboOf = s => s.kdf * 9 + s.seal * 3 + s.idx;  // 0-26 (ec apart); 0 = the defaults
+const settingsOfCombo = (c, ec) => ({ kdf: Math.floor(c / 9), seal: Math.floor(c / 3) % 3, idx: c % 3, ec });
+const indexLimitOf = s => 36n ** BigInt(INDEX_SIZES[s.idx]);
+const sealBitsOf = s => SEAL_SIZES[s.seal];
+const forStealth = s => ({ ...s, ec: 0 });            // stealth tokens have no public check to strengthen
 const LEGACY_HEX = 44;
 const INDEX_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const RANDOM_INDEX_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';   // excludes 0, 1, I, L, O
@@ -1079,10 +1162,10 @@ function pushFieldSet(w, codes) {
 }
 const popFieldSet = r => fieldSetPass((i, table) => r.symbol(table));
 
-function fieldsWriter(entries, ctx, indexVal = null) {          // v7
+function fieldsWriter(entries, ctx, prefix = []) {               // v7; prefix: [digit, radix] pairs (stealth)
     entries = [...entries].sort((a, b) => a.field.code - b.field.code);
     const w = new AnsWriter();
-    if (indexVal !== null) w.digit(indexVal, INDEX_LIMIT);
+    for (const [d, radix] of prefix) w.digit(d, radix);
     pushFieldSet(w, entries.map(e => e.field.code));
     for (const { field, value } of entries) TYPES[field.type].push(w, value, ctx, field);
     return w;
@@ -1106,13 +1189,21 @@ const timeOffset = timestamp => {
 };
 const v6N = profile => (1n << BigInt((profile.bytes - 2) * 8 - V6.SEAL_BITS)) / INDEX_LIMIT;
 const stealthPtBits = profile => (STEALTH.SIZES[profile.id].fit - STEALTH_FRAME) * 8;
-// Limit for the body without the stealth index digit (v7 / stealth v3).
-const fieldsLimit = (profile, stealth) => stealth ? (1n << BigInt(stealthPtBits(profile))) / INDEX_LIMIT : v7N(profile);
-const fieldsFit = (writer, profile, stealth) => writer.value(LAST_SECOND) < fieldsLimit(profile, stealth);
+const isStealthV4 = s => !!(s.kdf || s.seal || s.idx);
+// Bytes a stealth v4 token may use: a full MIFARE sector; on a sticker, what the largest body needs.
+const stealthV4Fit = (profile, s) => profile.id === 'classic' ? STEALTH_V4.SIZES.classic.fit
+    : STEALTH.SALT_BYTES + sealBitsOf(s) / 8 + Math.ceil((WORST_BODY_BITS + Math.log2(3) + log2Big(indexLimitOf(s))) / 8);
+const stealthV4PtBits = (profile, s) => (stealthV4Fit(profile, s) - STEALTH.SALT_BYTES - sealBitsOf(s) / 8) * 8;
+// Limit for the body without the stealth prefix digits (v7, v8, stealth v3 and v4).
+function fieldsLimit(profile, stealth, s = DEFAULT_SETTINGS) {
+    if (stealth) return isStealthV4(s) ? (1n << BigInt(stealthV4PtBits(profile, s))) / (3n * indexLimitOf(s)) : (1n << BigInt(stealthPtBits(profile))) / INDEX_LIMIT;
+    return isDefault(s) ? v7N(profile) : v8Layout(profile, s).N;
+}
+const fieldsFit = (writer, profile, stealth, s) => writer.value(LAST_SECOND) < fieldsLimit(profile, stealth, s);
 // For the meter: exact fit, plus bits used and available for the fields (fractional).
-function measureFields(entries, ctx, profile, stealth) {
+function measureFields(entries, ctx, profile, stealth, s = DEFAULT_SETTINGS) {
     const x = fieldsWriter(entries, ctx).value(LAST_SECOND);
-    const limit = fieldsLimit(profile, stealth);
+    const limit = fieldsLimit(profile, stealth, s);
     return { fits: x < limit, used: Math.max(0, log2Big(x + 1n) - TIME_BITS), cap: log2Big(limit) - TIME_BITS };
 }
 // Last step of decoding: what is left is the timestamp; then dates can be resolved.
@@ -1144,21 +1235,76 @@ function packIndex(str) {
     for (const c of str) v = v * 36n + BigInt(INDEX_ALPHABET.indexOf(c));
     return v;
 }
-function unpackIndex(v) {
-    if (v >= INDEX_LIMIT) return null;
+function unpackIndex(v, length = 6) {
+    if (v < 0n || v >= 36n ** BigInt(length)) return null;
     let s = '';
-    for (let i = 0; i < 6; i++) { s = INDEX_ALPHABET[Number(v % 36n)] + s; v /= 36n; }
+    for (let i = 0; i < length; i++) { s = INDEX_ALPHABET[Number(v % 36n)] + s; v /= 36n; }
     return s;
 }
 
 /* ---------------- v5 crypto ---------------- */
 
-// PBKDF2 stretch of the seed; returns an HKDF key to split into sub-keys.
-async function stretchSeed(seed, salt) {
-    const password = await crypto.subtle.importKey('raw', ENCODER.encode(seed.normalize('NFC')), 'PBKDF2', false, ['deriveBits']);
-    const master = await crypto.subtle.deriveBits(
-        { name: 'PBKDF2', hash: 'SHA-256', salt, iterations: FMT.KDF_ITERATIONS }, password, 256);
+// Stretch of the seed (PBKDF2, or scrypt: see KDFS); returns an HKDF key to split into sub-keys.
+async function stretchSeed(seed, salt, kdf = KDFS[0]) {
+    const pass = ENCODER.encode(seed.normalize('NFC'));
+    let master;
+    if (kdf.scrypt) master = await scrypt(pass, salt, kdf.scrypt);
+    else {
+        const password = await crypto.subtle.importKey('raw', pass, 'PBKDF2', false, ['deriveBits']);
+        master = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: kdf.iterations }, password, 256);
+    }
     return crypto.subtle.importKey('raw', master, 'HKDF', false, ['deriveKey']);
+}
+
+/* scrypt (RFC 7914), here with N = 2^15, r = 8, p = 1: 32 MiB of memory per try, which makes
+ * guessing on graphics cards and custom chips far more costly than PBKDF2 at the same speed
+ * here. Its PBKDF2 steps go through WebCrypto; the memory-hard middle (ROMix with Salsa20/8)
+ * is plain JavaScript, and lets the page breathe now and then. */
+const nextTask = () => new Promise(resolve => { const c = new MessageChannel(); c.port1.onmessage = () => resolve(); c.port2.postMessage(0); });
+function salsa208(B, x) {                               // B: 16 words, in place; x: scratch
+    const R = (a, b) => (a << b) | (a >>> (32 - b));
+    x.set(B);
+    for (let i = 0; i < 8; i += 2) {
+        x[4] ^= R(x[0] + x[12] | 0, 7); x[8] ^= R(x[4] + x[0] | 0, 9); x[12] ^= R(x[8] + x[4] | 0, 13); x[0] ^= R(x[12] + x[8] | 0, 18);
+        x[9] ^= R(x[5] + x[1] | 0, 7); x[13] ^= R(x[9] + x[5] | 0, 9); x[1] ^= R(x[13] + x[9] | 0, 13); x[5] ^= R(x[1] + x[13] | 0, 18);
+        x[14] ^= R(x[10] + x[6] | 0, 7); x[2] ^= R(x[14] + x[10] | 0, 9); x[6] ^= R(x[2] + x[14] | 0, 13); x[10] ^= R(x[6] + x[2] | 0, 18);
+        x[3] ^= R(x[15] + x[11] | 0, 7); x[7] ^= R(x[3] + x[15] | 0, 9); x[11] ^= R(x[7] + x[3] | 0, 13); x[15] ^= R(x[11] + x[7] | 0, 18);
+        x[1] ^= R(x[0] + x[3] | 0, 7); x[2] ^= R(x[1] + x[0] | 0, 9); x[3] ^= R(x[2] + x[1] | 0, 13); x[0] ^= R(x[3] + x[2] | 0, 18);
+        x[6] ^= R(x[5] + x[4] | 0, 7); x[7] ^= R(x[6] + x[5] | 0, 9); x[4] ^= R(x[7] + x[6] | 0, 13); x[5] ^= R(x[4] + x[7] | 0, 18);
+        x[11] ^= R(x[10] + x[9] | 0, 7); x[8] ^= R(x[11] + x[10] | 0, 9); x[9] ^= R(x[8] + x[11] | 0, 13); x[10] ^= R(x[9] + x[8] | 0, 18);
+        x[12] ^= R(x[15] + x[14] | 0, 7); x[13] ^= R(x[12] + x[15] | 0, 9); x[14] ^= R(x[13] + x[12] | 0, 13); x[15] ^= R(x[14] + x[13] | 0, 18);
+    }
+    for (let i = 0; i < 16; i++) B[i] = B[i] + x[i] | 0;
+}
+function blockMix(B, Y, r, X, t) {                      // B, Y: 32r words
+    X.set(B.subarray((2 * r - 1) * 16, 2 * r * 16));
+    for (let i = 0; i < 2 * r; i++) {
+        for (let j = 0; j < 16; j++) X[j] ^= B[i * 16 + j];
+        salsa208(X, t);
+        Y.set(X, ((i & 1) ? r + (i >> 1) : i >> 1) * 16);
+    }
+}
+async function roMix(B, N, r) {
+    const w = 32 * r, V = new Int32Array(N * w), Y = new Int32Array(w), X = new Int32Array(16), t = new Int32Array(16);
+    for (let i = 0; i < N; i++) {
+        V.set(B, i * w); blockMix(B, Y, r, X, t); B.set(Y);
+        if ((i & 2047) === 2047) await nextTask();
+    }
+    for (let i = 0; i < N; i++) {
+        const j = B[(2 * r - 1) * 16] & (N - 1);
+        for (let k = 0; k < w; k++) B[k] ^= V[j * w + k];
+        blockMix(B, Y, r, X, t); B.set(Y);
+        if ((i & 2047) === 2047) await nextTask();
+    }
+}
+async function scrypt(password, salt, { N, r, p }, dkLen = 32) {
+    const key = await crypto.subtle.importKey('raw', password, 'PBKDF2', false, ['deriveBits']);
+    const B = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 1 }, key, p * 128 * r * 8));
+    const view = new DataView(B.buffer), words = new Int32Array(B.length / 4);
+    for (let i = 0; i < words.length; i++) words[i] = view.getInt32(i * 4, true);   // little-endian words
+    for (let i = 0; i < p; i++) await roMix(words.subarray(i * 32 * r, (i + 1) * 32 * r), N, r);
+    for (let i = 0; i < words.length; i++) view.setInt32(i * 4, words[i], true);
+    return crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: B, iterations: 1 }, key, dkLen * 8);
 }
 const hmacSubKey = (hkdf, info) => crypto.subtle.deriveKey(
     { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: ENCODER.encode(info) },
@@ -1227,6 +1373,98 @@ async function splitToken(version, Y, N, maskOf, profile) {
     return { crcOk: true, version, supported: true, profile, indexVal, index: indexVal === null ? null : unpackIndex(indexVal), ciphertext: rest % N, seal };
 }
 
+/* ---------------- BCH code (v8 strong error correction) ----------------
+ * A BCH code over GF(16) on the hex characters: the last 7 characters (sticker: 9) are check
+ * characters. It corrects any 2 wrong characters without the seed; other damage is caught except
+ * about 1 in 2^28 (sticker: 2^36) times. GF(16) = GF(2)[x] / (x^4 + x + 1), one element per hex
+ * character; GF(16^k) = GF(16)[y] / (y^k + y + 9), with k = 2 (roots eta^0..eta^3, eta of order
+ * 255) or k = 3 (roots eta^106..eta^109, eta of order 819). A fixed offset is added to the check
+ * characters, so that blank data (all 0 or all F), and anything one character from it, is more
+ * than 2 characters from any valid token, and no repeating data or older token is valid.
+ * Parameters and offset: tools/choose-check.js. */
+const GF16 = (() => {
+    const exp = [], log = [];
+    for (let i = 0, v = 1; i < 15; i++) { exp[i] = v; log[v] = i; v <<= 1; if (v & 16) v ^= 0b10011; }
+    return { exp, log };
+})();
+const mul16 = (a, b) => a && b ? GF16.exp[(GF16.log[a] + GF16.log[b]) % 15] : 0;
+function makeBch({ L, k, q, n, a, offset, g: expected }) {
+    const size = 16 ** k, order = size - 1;              // GF(16^k): y^k = q's base-16 digits, y primitive
+    const exp = new Int32Array(order), log = new Int32Array(size).fill(-1);
+    const qd = Array.from({ length: k }, (_, i) => Math.floor(q / 16 ** i) % 16);
+    for (let i = 0, x = 1; i < order; i++) {
+        if (log[x] !== -1) throw new Error('BCH: y is not primitive');
+        exp[i] = x; log[x] = i;
+        const d = [0, ...Array.from({ length: k }, (_, j) => Math.floor(x / 16 ** j) % 16)], top = d.pop();
+        for (let j = 0; j < k; j++) d[j] ^= mul16(top, qd[j]);
+        x = d.reduce((sum, v, j) => sum + v * 16 ** j, 0);
+    }
+    const mul = (u, v) => u && v ? exp[(log[u] + log[v]) % order] : 0;
+    const pow = (u, e) => u ? exp[((log[u] * e) % order + order) % order] : 0;
+    const inv = u => exp[(order - log[u]) % order];
+    const eta = exp[order / n];
+    const U = new Set();                                  // the roots and their conjugates
+    for (let j = 0; j < 4; j++) for (let e = (a + j) % n; !U.has(e); e = e * 16 % n) U.add(e);
+    let g = [1];                                          // generator: product of (x - eta^e), x^0 first
+    for (const e of U) {
+        const root = pow(eta, e), next = new Array(g.length + 1).fill(0);
+        for (let i = 0; i < g.length; i++) { next[i + 1] ^= g[i]; next[i] ^= mul(g[i], root); }
+        g = next;
+    }
+    if (g.join() !== expected.join()) throw new Error('BCH: unexpected generator');
+    const r = g.length - 1, off = [...offset].map(c => parseInt(c, 16));
+    const loc = Array.from({ length: L }, (_, i) => pow(eta, L - 1 - i));   // locator of character i
+    const rootPow = [0, 1, 2, 3].map(j => pow(eta, a + j));
+    const digits = hex => [...hex].map(c => parseInt(c, 16));
+    const syndromes = d => {
+        const c = d.slice();
+        for (let i = 0; i < r; i++) c[L - r + i] ^= off[i];
+        return rootPow.map(z => { let sum = 0; for (const x of c) sum = mul(sum, z) ^ x; return sum; });
+    };
+    // Token hex whose first L - r characters hold data (a number below 16^(L - r)).
+    function encode(data) {
+        const d = digits(data.toString(16).padStart(L - r, '0'));
+        const rem = new Array(r).fill(0);                 // data(x) * x^r mod g
+        for (const x of d) {
+            const fb = x ^ rem[r - 1];
+            for (let i = r - 1; i > 0; i--) rem[i] = rem[i - 1] ^ mul16(fb, g[i]);
+            rem[0] = mul16(fb, g[0]);
+        }
+        return [...d, ...rem.reverse().map((x, i) => x ^ off[i])].map(x => x.toString(16)).join('').toUpperCase();
+    }
+    const valid = hex => syndromes(digits(hex)).every(x => !x);
+    // The at most 2 wrong characters that make hex valid: [{ pos, from, to }] ([] if valid), or null.
+    function correct(hex) {
+        const d = digits(hex), S = syndromes(d);
+        if (S.every(x => !x)) return [];
+        const det = mul(S[1], S[1]) ^ mul(S[0], S[2]);
+        let found;
+        if (det) {                                        // two: X^2 + s1 X + s2 = 0 at both locators
+            const s1 = mul(mul(S[1], S[2]) ^ mul(S[0], S[3]), inv(det)), s2 = mul(mul(S[1], S[3]) ^ mul(S[2], S[2]), inv(det));
+            const roots = [];
+            for (let i = 0; i < L; i++) if (!(mul(loc[i], loc[i]) ^ mul(s1, loc[i]) ^ s2)) roots.push(i);
+            if (roots.length !== 2) return null;
+            const [i1, i2] = roots, X1 = loc[i1], X2 = loc[i2];
+            const Y1 = mul(S[1] ^ mul(S[0], X2), inv(X1 ^ X2)), Y2 = S[0] ^ Y1;
+            found = [[i1, mul(Y1, inv(pow(X1, a)))], [i2, mul(Y2, inv(pow(X2, a)))]];
+        } else {                                          // one: S[j + 1] = S[j] * X
+            if (!S[0] || !S[1]) return null;
+            const X = mul(S[1], inv(S[0]));
+            if (mul(S[1], X) !== S[2] || mul(S[2], X) !== S[3]) return null;
+            const i = loc.indexOf(X);
+            if (i < 0) return null;
+            found = [[i, mul(S[0], inv(pow(X, a)))]];
+        }
+        if (!found.every(([, e]) => e > 0 && e < 16)) return null;
+        return found.map(([pos, e]) => ({ pos, from: d[pos], to: d[pos] ^ e }));
+    }
+    return { r, encode, valid, correct };
+}
+const BCH = {
+    classic: makeBch({ L: 96, k: 2, q: 25, n: 255, a: 0, offset: '0001134', g: [10, 2, 7, 5, 0, 2, 9, 1] }),
+    sticker: makeBch({ L: 374, k: 3, q: 25, n: 819, a: 106, offset: '000001114', g: [1, 10, 12, 14, 11, 3, 10, 11, 12, 1] })
+};
+
 /* ---------------- v7 token ----------------
  * Standard token (n = 48 or 187 bytes): one integer X of 8n bits,
  *   X = m * Y + r,   Y = (maskedIndex * N + ciphertext) * 2^48 + seal
@@ -1262,7 +1500,8 @@ async function indexMaskV7(seal) {
     return bytesToBig(new Uint8Array(h)) % INDEX_LIMIT;
 }
 
-async function buildToken({ seed, index, timestamp, entries, profile }) {
+async function buildToken({ seed, index, timestamp, entries, profile, settings: s = DEFAULT_SETTINGS }) {
+    if (!isDefault(s)) return buildTokenV8({ seed, index, timestamp, entries, profile, settings: s });
     const w = fieldsWriter(entries, { forgeDay: forgeDayOf(timestamp) });
     if (!fieldsFit(w, profile, false)) throw new RangeError('Fields do not fit');
     const N = v7N(profile);
@@ -1277,12 +1516,88 @@ async function buildToken({ seed, index, timestamp, entries, profile }) {
     return bytesToHex(bigToBytes(Y * m + r, profile.bytes));
 }
 
-// Seedless part of decoding: every version whose check passes (newest first), with its index.
+/* ---------------- v8 token ----------------
+ * A standard token with changed advanced settings; the defaults give a v7 token. Two kinds:
+ *   standard  error correction: X = m * Y + r8, with v7's m and another remainder (MIFARE 36,
+ *             sticker 51), so one wrong character never turns a v7 token into a v8 one or back
+ *   strong    error correction: Y in hex, then the BCH check characters (7, sticker 9)
+ * Y = code * Q + (maskedIndex * N + ciphertext) * 2^S + seal. The code says which settings were
+ * used: 26 choices with standard error correction, 27 with strong, all equally likely (4.7 or 4.8
+ * bits). Q = floor(room for Y / choices), S = seal bits, N = floor(Q / (36^k * 2^S)) for a
+ * k-character index. Keys: the chosen stretch of the seed, salt "aegis-crypto-forge/v8/" + kdf +
+ * "/" + index, split with HKDF per setting; the seal covers the settings, length, index and body.
+ * Body, ciphertext and index mask as in v7. */
+const V8 = {
+    R: { classic: 36n, sticker: 51n },                    // tools/choose-check.js
+    KDF_SALT_PREFIX: 'aegis-crypto-forge/v8/'
+};
+function v8Room(profile, strong) {                        // how many values Y can take
+    if (strong) return 1n << BigInt((profile.hexLen - BCH[profile.id].r) * 4);
+    return ((1n << BigInt(profile.bytes * 8)) - 1n - V8.R[profile.id]) / V7.CHECK[profile.id].m + 1n;
+}
+function v8Layout(profile, s) {
+    const strong = s.ec === 1, codes = strong ? 27 : 26;
+    const Q = v8Room(profile, strong) / BigInt(codes), S = sealBitsOf(s), IDX = indexLimitOf(s);
+    return { strong, codes, Q, S, IDX, N: Q / (IDX << BigInt(S)), code: comboOf(s) - (strong ? 0 : 1) };
+}
+const settingsTag = s => `e${s.ec}k${s.kdf}s${sealBitsOf(s)}i${INDEX_SIZES[s.idx]}`;
+const settingsBytes = s => [s.ec, s.kdf, sealBitsOf(s), INDEX_SIZES[s.idx]];
+async function deriveKeysV8(seed, index, s) {
+    const kdf = KDFS[s.kdf], tag = settingsTag(s);
+    const hkdf = await stretchSeed(seed, ENCODER.encode(V8.KDF_SALT_PREFIX + kdf.label + '/' + index), kdf);
+    return { mac: await hmacSubKey(hkdf, `aegis/v8/${tag}/mac`), enc: await hmacSubKey(hkdf, `aegis/v8/${tag}/enc`) };
+}
+async function sealV8(macKey, profile, s, lay, indexVal, body) {
+    const msg = concatBytes(ENCODER.encode('aegis/v8'), [profile.bytes], settingsBytes(s),
+        bigToBytes(indexVal, Math.ceil(bitLength(lay.IDX - 1n) / 8)), bigToBytes(body, Math.ceil(bitLength(lay.N - 1n) / 8)));
+    return bytesToBig(new Uint8Array(await crypto.subtle.sign('HMAC', macKey, msg)).slice(0, lay.S / 8));
+}
+async function indexMaskV8(seal, s, lay) {
+    const h = await crypto.subtle.digest('SHA-256', concatBytes(ENCODER.encode('aegis/v8/index'), settingsBytes(s), bigToBytes(seal, lay.S / 8)));
+    return bytesToBig(new Uint8Array(h)) % lay.IDX;
+}
+async function buildTokenV8({ seed, index, timestamp, entries, profile, settings: s }) {
+    if (index.length !== INDEX_SIZES[s.idx]) throw new RangeError('Wrong key index length');
+    const lay = v8Layout(profile, s);
+    const w = fieldsWriter(entries, { forgeDay: forgeDayOf(timestamp) });
+    if (!fieldsFit(w, profile, false, s)) throw new RangeError('Fields do not fit');
+    const body = w.value(timeOffset(timestamp));
+    const indexVal = packIndex(index);
+    const keys = await deriveKeysV8(seed, index, s);
+    const seal = await sealV8(keys.mac, profile, s, lay, indexVal, body);
+    const ciphertext = (body + await keystreamV6(keys.enc, seal, lay.N)) % lay.N;
+    const masked = (indexVal + await indexMaskV8(seal, s, lay)) % lay.IDX;
+    const Y = BigInt(lay.code) * lay.Q + (((masked * lay.N + ciphertext) << BigInt(lay.S)) | seal);
+    if (lay.strong) return BCH[profile.id].encode(Y);
+    return bytesToHex(bigToBytes(Y * V7.CHECK[profile.id].m + V8.R[profile.id], profile.bytes));
+}
+// Settings, index, ciphertext and seal of a v8 integer Y (seedless), or null if no settings match.
+async function splitV8(Y, strong, profile) {
+    const codes = strong ? 27 : 26, Q = v8Room(profile, strong) / BigInt(codes), code = Y / Q;
+    if (code >= BigInt(codes)) return null;
+    const s = settingsOfCombo(Number(code) + (strong ? 0 : 1), strong ? 1 : 0);
+    const lay = v8Layout(profile, s);
+    const rest = Y % Q, seal = rest & ((1n << BigInt(lay.S)) - 1n), top = rest >> BigInt(lay.S), masked = top / lay.N;
+    const indexVal = masked < lay.IDX ? (masked + lay.IDX - await indexMaskV8(seal, s, lay)) % lay.IDX : null;
+    return { crcOk: true, version: 8, supported: true, profile, settings: s, lay, indexVal,
+        index: indexVal === null ? null : unpackIndex(indexVal, INDEX_SIZES[s.idx]), ciphertext: top % lay.N, seal };
+}
+
+// Seedless part of decoding: every version whose check passes (strongest check first), with its index.
 async function parseCandidates(bytes, profile) {
     const out = [];
     const { m, r } = V7.CHECK[profile.id];
-    const X = bytesToBig(bytes);
-    if (X % m === r) out.push(await splitToken(7, (X - r) / m, v7N(profile), indexMaskV7, profile));
+    const X = bytesToBig(bytes), rest = X % m;
+    const hex = bytesToHex(bytes), bch = BCH[profile.id];
+    if (bch.valid(hex)) {
+        const c = await splitV8(BigInt('0x' + hex.slice(0, -bch.r)), true, profile);
+        if (c) out.push(c);
+    }
+    if (rest === r) out.push(await splitToken(7, (X - r) / m, v7N(profile), indexMaskV7, profile));
+    if (rest === V8.R[profile.id]) {
+        const c = await splitV8((X - V8.R[profile.id]) / m, false, profile);
+        if (c) out.push(c);
+    }
     const n = profile.bytes;
     const crc = calcCRC16(bytes.subarray(0, profile.preCrcBytes));
     const stored = (bytes[n - 2] << 8) | bytes[n - 1];
@@ -1301,44 +1616,61 @@ async function parseCandidates(bytes, profile) {
     return out;
 }
 /* Typo repair for standard tokens. Every single wrong character gives a v7 token a
- * different remainder, so one typo can be found without the seed: try the 15 other values
- * at every position and keep the changes that make the token pass a check (v7, v6 or v5).
- * With one typo in a v7 token exactly one change passes the v7 check. Two typos can look
- * like one (MIFARE: 28% of the time, sticker: 42%), so a fix is only a suggestion until the
- * seal confirms it with the seed. Returns [{ pos, from, to, parsed }], v7 first. */
+ * different remainder (a standard v8 token too), so one typo can be found without the seed:
+ * try the 15 other values at every position and keep the changes that make the token pass a
+ * check (v7, v8, v6 or v5). With one typo in a v7 token exactly one change passes the v7 check.
+ * Two typos can look like one (MIFARE: 28% of the time, sticker: 42%), and a v7 token with a
+ * typo can look like a v8 token with another typo, so a fix is only a suggestion until the seal
+ * confirms it with the seed. Strong v8 tokens: the BCH code finds up to 2 wrong characters.
+ * Returns [{ changes: [{ pos, from, to }], parsed }], strong first, then v7, v8, v6, v5. */
 async function findFixes(bytes, profile) {
     const { m, r } = V7.CHECK[profile.id];
-    const M = Number(m), R = Number(r), rest = Number(bytesToBig(bytes) % m);
+    const M = Number(m), R = Number(r), R8 = Number(V8.R[profile.id]), rest = Number(bytesToBig(bytes) % m);
     const n = bytes.length, pre = profile.preCrcBytes;
-    const fixes = [];
+    const fixes = [], seen = new Set();
+    const add = (changes, b, parsed) => {
+        const key = bytesToHex(b) + parsed.version + (parsed.lay?.strong ? 's' : '');
+        if (!seen.has(key)) { seen.add(key); fixes.push({ changes, parsed }); }
+    };
+    const changes = BCH[profile.id].correct(bytesToHex(bytes));
+    if (changes?.length) {
+        const b = bytes.slice();
+        for (const c of changes) b[c.pos >> 1] ^= (c.from ^ c.to) << (c.pos & 1 ? 0 : 4);
+        for (const parsed of await parseCandidates(b, profile)) if (parsed.supported && parsed.index && parsed.lay?.strong) add(changes, b, parsed);
+    }
     for (let pos = n * 2 - 1, weight = 1; pos >= 0; pos--, weight = weight * 16 % M) {   // weight: 16^(place) mod m
         const shift = pos & 1 ? 0 : 4, from = (bytes[pos >> 1] >> shift) & 15;
         for (let to = 0; to < 16; to++) {
             if (to === from) continue;
             const b = bytes.slice();
             b[pos >> 1] ^= (from ^ to) << shift;
-            if ((((rest + (to - from) * weight) % M) + M) % M !== R) {
+            const rem = (((rest + (to - from) * weight) % M) + M) % M;
+            if (rem !== R && rem !== R8) {
                 const crc = calcCRC16(b.subarray(0, pre)), stored = (b[n - 2] << 8) | b[n - 1];
                 if (crc !== stored && (crc ^ V6.CRC_XOR) !== stored) continue;
             }
-            for (const parsed of await parseCandidates(b, profile)) if (parsed.supported && parsed.index) fixes.push({ pos, from, to, parsed });
+            for (const parsed of await parseCandidates(b, profile)) if (parsed.supported && parsed.index) add([{ pos, from, to }], b, parsed);
         }
     }
-    return fixes.sort((a, b) => b.parsed.version - a.parsed.version || a.pos - b.pos);
+    const rank = p => p.lay?.strong ? 0 : { 7: 1, 8: 2, 6: 3, 5: 4 }[p.version];
+    return fixes.sort((x, y) => rank(x.parsed) - rank(y.parsed) || x.changes[0].pos - y.changes[0].pos);
 }
-const fixNote = f => `character ${f.pos + 1} should be ${f.to.toString(16).toUpperCase()}, not ${f.from.toString(16).toUpperCase()}`;
+const hexDigit = v => v.toString(16).toUpperCase();
+const fixNote = f => (f.changes || [f]).map(c => `character ${c.pos + 1} should be ${hexDigit(c.to)}, not ${hexDigit(c.from)}`).join(', and ');
 
 /* ---------------- Stealth tokens ---------------- */
 
-async function stealthKeys(seed, salt) {
-    const hkdf = await stretchSeed(seed, concatBytes(ENCODER.encode(STEALTH.KDF_SALT_PREFIX), salt));
-    return Promise.all(STEALTH.VERSIONS.map(async ver => ({
-        ver, mac: await hmacSubKey(hkdf, `aegis/s${ver.v}/mac`), enc: await hmacSubKey(hkdf, `aegis/s${ver.v}/enc`)
-    })));
-}
-async function stealthSeal(keys, salt, length, plaintext, ptBits) {
-    const msg = concatBytes(ENCODER.encode(`aegis/s${keys.ver.v}`), salt, [length >> 8, length & 0xFF], bigToBytes(plaintext, ptBits / 8));
+// HKDF key for a stealth token's salt and one key stretching (the standard one serves v1 to v4).
+const stealthMaster = (seed, salt, kdf) => stretchSeed(seed,
+    concatBytes(ENCODER.encode(STEALTH.KDF_SALT_PREFIX + (kdf ? KDFS[kdf].label + '/' : '')), salt), KDFS[kdf]);
+const stealthKeysOf = async (hkdf, v) => ({ v, mac: await hmacSubKey(hkdf, `aegis/s${v}/mac`), enc: await hmacSubKey(hkdf, `aegis/s${v}/enc`) });
+async function stealthSeal(keys, salt, length, plaintext, ptBits) {          // v1 to v3
+    const msg = concatBytes(ENCODER.encode(`aegis/s${keys.v}`), salt, [length >> 8, length & 0xFF], bigToBytes(plaintext, ptBits / 8));
     return bytesToBig(new Uint8Array(await crypto.subtle.sign('HMAC', keys.mac, msg)).slice(0, STEALTH.SEAL_BYTES));
+}
+async function stealthSealV4(keys, s, salt, length, plaintext, ptBits) {
+    const msg = concatBytes(ENCODER.encode('aegis/s4'), [s.kdf, sealBitsOf(s), INDEX_SIZES[s.idx]], salt, [length >> 8, length & 0xFF], bigToBytes(plaintext, ptBits / 8));
+    return bytesToBig(new Uint8Array(await crypto.subtle.sign('HMAC', keys.mac, msg)).slice(0, sealBitsOf(s) / 8));
 }
 const stealthLayout = length => {
     const ptBits = (length - STEALTH.SALT_BYTES - STEALTH.SEAL_BYTES) * 8;
@@ -1347,21 +1679,34 @@ const stealthLayout = length => {
 };
 const randomInt = n => crypto.getRandomValues(new Uint32Array(1))[0] % n;   // n <= 17: bias is negligible
 
-async function buildStealthToken({ seed, index, timestamp, entries, profile }) {
-    const size = STEALTH.SIZES[profile.id];
+async function buildStealthToken({ seed, index, timestamp, entries, profile, settings: s = DEFAULT_SETTINGS }) {
+    s = forStealth(s);
+    const v4 = isStealthV4(s);
+    if (index.length !== INDEX_SIZES[s.idx]) throw new RangeError('Wrong key index length');
     const ctx = { forgeDay: forgeDayOf(timestamp) };
-    if (!fieldsFit(fieldsWriter(entries, ctx), profile, true)) throw new RangeError('Fields do not fit');
-    const plaintext = fieldsWriter(entries, ctx, packIndex(index)).value(timeOffset(timestamp));
-    const needed = STEALTH_FRAME + Math.ceil(bitLength(plaintext) / 8);
+    if (!fieldsFit(fieldsWriter(entries, ctx), profile, true, s)) throw new RangeError('Fields do not fit');
+    const prefix = v4 ? [[BigInt(s.idx), 3n], [packIndex(index), indexLimitOf(s)]] : [[packIndex(index), INDEX_LIMIT]];
+    const plaintext = fieldsWriter(entries, ctx, prefix).value(timeOffset(timestamp));
+    const sealBytes = v4 ? sealBitsOf(s) / 8 : STEALTH.SEAL_BYTES, frame = STEALTH.SALT_BYTES + sealBytes;
+    const size = v4 ? { fit: stealthV4Fit(profile, s), pad: STEALTH_V4.SIZES[profile.id].pad } : STEALTH.SIZES[profile.id];
+    const needed = frame + Math.ceil(bitLength(plaintext) / 8);
     const length = size.pad ? Math.max(needed, STEALTH_MIN_BYTES) + randomInt(size.pad + 1) : size.fit;
     const salt = crypto.getRandomValues(new Uint8Array(STEALTH.SALT_BYTES));
-    const keys = (await stealthKeys(seed, salt))[0];                        // newest version
-    const ptBits = (length - STEALTH_FRAME) * 8;
-    const seal = await stealthSeal(keys, salt, length, plaintext, ptBits);
+    const keys = await stealthKeysOf(await stealthMaster(seed, salt, s.kdf), v4 ? 4 : 3);   // newest version
+    const ptBits = (length - frame) * 8;
+    const seal = v4 ? await stealthSealV4(keys, s, salt, length, plaintext, ptBits) : await stealthSeal(keys, salt, length, plaintext, ptBits);
     const ciphertext = plaintext ^ await bodyKeystream(keys.enc, seal, { bodyBits: ptBits });
-    return bytesToHex(concatBytes(salt, bigToBytes(seal, STEALTH.SEAL_BYTES), bigToBytes(ciphertext, ptBits / 8)));
+    return bytesToHex(concatBytes(salt, bigToBytes(seal, sealBytes), bigToBytes(ciphertext, ptBits / 8)));
 }
 
+function decodeStealthV4(plaintext, s) {
+    try {
+        const r = new AnsReader(plaintext);
+        if (Number(r.digit(3)) !== s.idx) return null;
+        const index = unpackIndex(r.digit(indexLimitOf(s)), INDEX_SIZES[s.idx]);
+        return { index, settings: s, ...decodeBodyV7(r) };
+    } catch { return null; }
+}
 function decodeStealthPlaintext(plaintext, layout, ver) {
     if (ver.v >= 2) {
         try {
@@ -1378,53 +1723,75 @@ function decodeStealthPlaintext(plaintext, layout, ver) {
     } catch { return null; }
 }
 
-/* Verify a possible stealth token. If it fails as given, try every single
- * hex-character change outside the salt (a typo there would need a new PBKDF2 per
- * try). Returns { index, timestamp, fields, fix } or null. */
+/* Verify a possible stealth token. Nothing in it says which version, key stretching or seal
+ * size it has, so each is tried: the standard stretch first (versions 1 to 4), then the others
+ * (version 4). For each stretch: the token as given, then every single hex-character change
+ * outside the salt (a typo there would need a new key stretch per try). A 32-bit seal is not
+ * searched for typos: with that many tries, so short a seal could match by chance.
+ * Returns { index, timestamp, fields, fix, settings } or null. */
 async function verifyStealth(bytes, seed) {
     const length = bytes.length;
     if (length < STEALTH_MIN_BYTES || length > STEALTH_MAX_BYTES) return null;
-    const salt = bytes.slice(0, STEALTH.SALT_BYTES);
-    const seal0 = bytesToBig(bytes.subarray(STEALTH.SALT_BYTES, STEALTH.SALT_BYTES + STEALTH.SEAL_BYTES));
-    const layout = stealthLayout(length);
-    const ct = bytesToBig(bytes.subarray(STEALTH.SALT_BYTES + STEALTH.SEAL_BYTES));
-    const sealHex = STEALTH.SALT_BYTES * 2, ctHex = sealHex + STEALTH.SEAL_BYTES * 2;
-    const nibble = pos => parseInt(bytesToHex(bytes.subarray(pos >> 1, (pos >> 1) + 1))[pos & 1], 16);
-
-    const versions = await Promise.all((await stealthKeys(seed, salt)).map(async keys => {
-        const ks0 = await bodyKeystream(keys.enc, seal0, { bodyBits: layout.ptBits });
+    const salt = bytes.slice(0, STEALTH.SALT_BYTES), sealHex = STEALTH.SALT_BYTES * 2;
+    const nibble = pos => (bytes[pos >> 1] >> (pos & 1 ? 0 : 4)) & 15;
+    // One way to read the token: seal size, encryption key, seal function and decoder.
+    const reading = async (sealBytes, enc, sealOf, decode) => {
+        const frame = STEALTH.SALT_BYTES + sealBytes, ptBits = (length - frame) * 8;
+        const seal0 = bytesToBig(bytes.subarray(STEALTH.SALT_BYTES, frame)), ct = bytesToBig(bytes.subarray(frame));
+        const pt0 = ct ^ await bodyKeystream(enc, seal0, { bodyBits: ptBits });
         const check = async (seal, pt, fix) => {
-            if (await stealthSeal(keys, salt, length, pt, layout.ptBits) !== seal) return null;
-            const r = decodeStealthPlaintext(pt, layout, keys.ver);
+            if (await sealOf(pt, ptBits) !== seal) return null;
+            const r = decode(pt);
             return r && { ...r, fix };
         };
-        return { keys, pt0: ct ^ ks0, check };
-    }));
-    for (const { pt0, check } of versions) {
-        const exact = await check(seal0, pt0, null);
-        if (exact) return exact;
-    }
-
-    // Candidate single-character fixes: [position, delta]
-    const tries = [];
-    for (let pos = sealHex; pos < length * 2; pos++) for (let x = 1; x < 16; x++) tries.push([pos, x]);
-    for (const { keys, pt0, check } of versions) {
-        for (let i = 0; i < tries.length; i += 128) {
-            const found = (await Promise.all(tries.slice(i, i + 128).map(async ([pos, x]) => {
-                const fix = { pos, from: nibble(pos), to: nibble(pos) ^ x };
-                if (pos >= ctHex) {                      // ciphertext: keystream unchanged
-                    return check(seal0, pt0 ^ (BigInt(x) << BigInt(layout.ptBits - 4 * (pos - ctHex + 1))), fix);
-                }
-                const seal = seal0 ^ (BigInt(x) << BigInt(STEALTH.SEAL_BYTES * 8 - 4 * (pos - sealHex + 1)));
-                return check(seal, ct ^ await bodyKeystream(keys.enc, seal, { bodyBits: layout.ptBits }), fix);
-            }))).find(Boolean);
-            if (found) return found;
+        return { sealBytes, frame, ptBits, seal0, ct, pt0, enc, check };
+    };
+    for (let kdf = 0; kdf < KDFS.length; kdf++) {
+        const hkdf = await stealthMaster(seed, salt, kdf);
+        const readings = [];
+        if (kdf === 0) for (const ver of STEALTH.VERSIONS) {
+            const keys = await stealthKeysOf(hkdf, ver.v);
+            readings.push(await reading(STEALTH.SEAL_BYTES, keys.enc, (pt, ptBits) => stealthSeal(keys, salt, length, pt, ptBits),
+                pt => decodeStealthPlaintext(pt, stealthLayout(length), ver)));
+        }
+        const keys4 = await stealthKeysOf(hkdf, 4);
+        for (let seal = 0; seal < SEAL_SIZES.length; seal++) {
+            const settingsOf = pt => ({ kdf, ec: 0, seal, idx: Number(pt % 3n) });
+            readings.push(await reading(SEAL_SIZES[seal] / 8, keys4.enc, (pt, ptBits) => stealthSealV4(keys4, settingsOf(pt), salt, length, pt, ptBits),
+                pt => decodeStealthV4(pt, settingsOf(pt))));
+        }
+        for (const rd of readings) {
+            const exact = await rd.check(rd.seal0, rd.pt0, null);
+            if (exact) return exact;
+        }
+        // Candidate single-character fixes: [position, change]
+        for (const rd of readings.filter(x => x.sealBytes >= 6)) {
+            const ctHex = rd.frame * 2, tries = [];
+            for (let pos = sealHex; pos < length * 2; pos++) for (let x = 1; x < 16; x++) tries.push([pos, x]);
+            for (let i = 0; i < tries.length; i += 128) {
+                const found = (await Promise.all(tries.slice(i, i + 128).map(async ([pos, x]) => {
+                    const fix = { pos, from: nibble(pos), to: nibble(pos) ^ x };
+                    if (pos >= ctHex) {                  // ciphertext: keystream unchanged
+                        return rd.check(rd.seal0, rd.pt0 ^ (BigInt(x) << BigInt(rd.ptBits - 4 * (pos - ctHex + 1))), fix);
+                    }
+                    const seal = rd.seal0 ^ (BigInt(x) << BigInt(rd.sealBytes * 8 - 4 * (pos - sealHex + 1)));
+                    return rd.check(seal, rd.ct ^ await bodyKeystream(rd.enc, seal, { bodyBits: rd.ptBits }), fix);
+                }))).find(Boolean);
+                if (found) return found;
+            }
         }
     }
     return null;
 }
 
 async function verifyToken(parsed, seed) {
+    if (parsed.version === 8) {
+        const { lay, settings: st } = parsed;
+        const keys = await deriveKeysV8(seed, parsed.index, st);
+        const body = ((parsed.ciphertext - await keystreamV6(keys.enc, parsed.seal, lay.N)) % lay.N + lay.N) % lay.N;
+        if (await sealV8(keys.mac, parsed.profile, st, lay, parsed.indexVal, body) !== parsed.seal) return null;
+        try { return { ...decodeBodyV7(new AnsReader(body)), settings: st }; } catch { return null; }
+    }
     if (parsed.version === 7) {
         const N = v7N(parsed.profile);
         const keys = await deriveKeysV7(seed, parsed.index);
@@ -1537,7 +1904,7 @@ const dateFmt = new Intl.DateTimeFormat('nl-NL', { day: '2-digit', month: '2-dig
 const timeFmt = new Intl.DateTimeFormat('nl-NL', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 const formatDutch = d => `${dateFmt.format(d)} ${timeFmt.format(d)}`;
 
-function renderVerified(box, rows, timestamp, legacy, size = '', note = '') {
+function renderVerified(box, rows, timestamp, legacy, size = '', note = '', settings = null) {
     const parts = [statusBlock('ok', 'Verified', rows.length ? 'The seal matches this seed.' : 'The seal matches this seed. The token carries no data fields.')];
     if (note) parts.push(el('p', note, 'note'));
     if (rows.length) {
@@ -1551,6 +1918,8 @@ function renderVerified(box, rows, timestamp, legacy, size = '', note = '') {
     }
     parts.push(el('p', [size, 'Forged ' + formatDutch(new Date(timestamp * 1000))].filter(Boolean).join(' · '), 'meta'));
     if (legacy) parts.push(el('p', 'Legacy v2 token: weaker protection. Reissue it in the current format when possible.', 'legacy'));
+    // The seal length is stored in the token, so a forger can choose the shortest one: say so.
+    if (settings?.seal === 1) parts.push(el('p', '32-bit seal: forging a token takes only about 4.3 billion tries, and anyone can choose this length. Trust it only if you make tokens with a 32-bit seal.', 'legacy'));
     box.replaceChildren(...parts);
 }
 
@@ -1576,7 +1945,7 @@ function randomFrom(alphabet, length) {
 }
 
 function randomizeIndex() {
-    idxInput.value = randomFrom(RANDOM_INDEX_ALPHABET, 6);
+    idxInput.value = randomFrom(RANDOM_INDEX_ALPHABET, INDEX_SIZES[settings.idx]);
     markField(idxInput, false);
 }
 
@@ -1605,7 +1974,7 @@ function updateMeter() {
         if (p.ok) entries.push({ field: r.field, value: p.value });
         r.bitsEl.textContent = p.ok ? `${Math.round(valueBits(r.field, p.value, ctx))} bits` : '— bits';
     }
-    const m = measureFields(entries, ctx, activeProfile, stealthOn);
+    const m = measureFields(entries, ctx, activeProfile, stealthOn, effectiveSettings());
     const [used, max] = bitsText(m);
     $('meter').classList.toggle('over', !m.fits);
     $('meterFill').style.width = Math.min(100, m.used / m.cap * 100) + '%';
@@ -1735,7 +2104,7 @@ function renderCard() {
 // difference now (seed, index, card type, stealth, fields or values) marks the shown
 // token as out of date; changing things back clears the mark.
 let forgedSnapshot = null;
-const inputSnapshot = () => JSON.stringify([$('genKey').value, idxInput.value, activeProfile.id, stealthOn,
+const inputSnapshot = () => JSON.stringify([$('genKey').value, idxInput.value, activeProfile.id, stealthOn, effectiveSettings(),
     rows.map(r => [r.field.code, r.input ? r.input.value : 1])]);
 function checkStale() {
     const stale = !!shownToken && forgedSnapshot !== inputSnapshot();
@@ -1745,13 +2114,15 @@ function checkStale() {
     btn.classList.toggle('attn', stale);
 }
 
-function showToken(hex, profile, stealth, timestamp) {
+function showToken(hex, profile, stealth, timestamp, s = DEFAULT_SETTINGS) {
     currentToken = hex;
     shownToken = { hex, profile, stealth, timestamp };
     $('genError').hidden = true;
-    $('writeHint').textContent = stealth
+    const changed = settingsSummary(s, stealth);
+    $('writeHint').textContent = (stealth
         ? `${profile.name}, stealth, ${hex.length} chars. ${profile.writeHint}` + (STEALTH.SIZES[profile.id].pad ? ' The length varies per token on purpose.' : '')
-        : `${profile.name}, ${hex.length} chars. ${profile.writeHint}`;
+        : `${profile.name}, ${hex.length} chars. ${profile.writeHint}`)
+        + (changed.length ? ` Advanced: ${changed.join(', ')}; copies of this page from before v8 cannot verify it.` : '');
     $('writeHint').hidden = false;
     $('copyBtn').disabled = false;
     renderCard();
@@ -1773,9 +2144,10 @@ async function generate() {
     markField($('genKey'), false);
     markField(idxInput, false);
 
+    const s = effectiveSettings(), idxLen = INDEX_SIZES[s.idx];
     const problems = [];
     if (!seed) problems.push([$('genKey'), 'Enter the seed.']);
-    if (!/^[A-Z0-9]{6}$/.test(index)) problems.push([idxInput, 'Key index must be exactly 6 characters.']);
+    if (!new RegExp(`^[A-Z0-9]{${idxLen}}$`).test(index)) problems.push([idxInput, `Key index must be exactly ${idxLen} characters.`]);
 
     const entries = [];
     for (const r of rows) {
@@ -1790,9 +2162,9 @@ async function generate() {
     if (timestamp < V6.TIME_EPOCH || timestamp >= V6.TIME_EPOCH + V6.TIME_RANGE) {
         problems.push([null, 'The device clock must be set between 2025 and 2099.']);
     } else {
-        const m = measureFields(entries, { forgeDay: forgeDayOf(timestamp) }, profile, stealth);
+        const m = measureFields(entries, { forgeDay: forgeDayOf(timestamp) }, profile, stealth, s);
         const [used, max] = bitsText(m);
-        if (!m.fits) problems.push([null, `The fields need ${used} of ${max} bits. Remove or shorten a field, or pick a larger card type.`]);
+        if (!m.fits) problems.push([null, `The fields need ${used} of ${max} bits. Remove or shorten a field, ${isDefault(s) ? 'or pick a larger card type' : 'pick a larger card type, or change the advanced settings'}.`]);
     }
 
     if (problems.length) {
@@ -1806,9 +2178,9 @@ async function generate() {
     await withBusy($('genBtn'), 'Forging…', async () => {
         try {
             const build = stealth ? buildStealthToken : buildToken;
-            const hex = await build({ seed, index, timestamp, entries, profile });
+            const hex = await build({ seed, index, timestamp, entries, profile, settings: s });
             forgedSnapshot = snapshot;
-            showToken(hex, profile, stealth, timestamp);
+            showToken(hex, profile, stealth, timestamp, s);
         } catch (e) {
             console.error(e);
             showGenError('Could not forge the token. Please try again.');
@@ -1837,6 +2209,35 @@ async function copyToken() {
 }
 
 /* ---------------- Verify ---------------- */
+
+// Without the seed: the possible repairs, each with the key index it gives.
+function fixHint(fixes) {
+    const seen = new Set(), list = [];
+    for (const f of fixes) {
+        const key = f.changes.map(c => c.pos * 16 + c.to).join();
+        if (!seen.has(key)) { seen.add(key); list.push(f); }
+    }
+    if (!list.length) return '';
+    if (list.length === 1) {
+        const f = list[0];
+        return ` If ${f.parsed.lay?.strong ? 'no more than two characters are' : 'only one character is'} wrong, ${fixNote(f)} (key index ${f.parsed.index}). Enter the seed to confirm and repair it.`;
+    }
+    const kind = p => p.lay?.strong ? ', strong error correction' : p.version === 8 ? ', advanced settings' : p.version < 7 ? ', older format' : '';
+    const shown = list.slice(0, 3).map(f => `${fixNote(f)} (key index ${f.parsed.index}${kind(f.parsed)})`);
+    if (list.length > 3) shown.push(`${list.length - 3} more`);
+    return ` It can be repaired in ${list.length} ways: ${shown.join('; or ')}. Enter the seed to find out which.`;
+}
+// What a token's advanced settings changed, for the forge hint and the result.
+function settingsSummary(s, stealth = false) {
+    if (!s) return [];
+    const out = [];
+    if (s.kdf) out.push(KDFS[s.kdf].name);
+    if (s.ec && !stealth) out.push('strong error correction');
+    if (s.seal) out.push(`${sealBitsOf(s)}-bit seal`);
+    if (s.idx) out.push(`${INDEX_SIZES[s.idx]}-character index`);
+    return out;
+}
+const sizeText = (base, s, stealth = false) => [base, ...settingsSummary(s, stealth)].join(' · ');
 
 const cleanToken = raw => raw.replace(/[\s-]/g, '').toUpperCase();
 
@@ -1892,10 +2293,7 @@ async function verify() {
 
     if (!seed) {
         if (std) return showMessage(out, 'Enter the seed to check the seal.', 'info', 'Seed needed');
-        const spots = new Set(fixes.map(f => f.pos * 16 + f.to));
-        const hint = spots.size === 1 ? ` If only one character is wrong, ${fixNote(fixes[0])} (key index ${fixes[0].parsed.index}). Enter the seed to confirm and repair it.`
-            : spots.size ? ' Enter the seed to try to repair it.' : '';
-        return showMessage(out, stdError + hint + (maybeStealth ? ' A stealth token can only be checked with the seed: enter it to try.' : ''));
+        return showMessage(out, stdError + fixHint(fixes) + (maybeStealth ? ' A stealth token can only be checked with the seed: enter it to try.' : ''));
     }
 
     await withBusy($('verBtn'), 'Verifying…', async () => {
@@ -1910,15 +2308,16 @@ async function verify() {
                     if (!result) continue;
                     const fieldRows = result.fields.map(({ field, value }) => [field.name, TYPES[field.type].format(value)]);
                     $('detIdxText').textContent = parsed.index;
-                    return renderVerified(out, fieldRows, result.timestamp, false, `${profile.hexLen} characters · ${profile.name}`);
+                    return renderVerified(out, fieldRows, result.timestamp, false, sizeText(`${profile.hexLen} characters · ${profile.name}`, result.settings), '', result.settings);
                 }
             }
-            for (const f of fixes) {                       // one wrong character, confirmed by the seal
+            for (const f of fixes) {                       // wrong characters, confirmed by the seal
                 const result = await verifyToken(f.parsed, seed);
                 if (!result) continue;
                 const fieldRows = result.fields.map(({ field, value }) => [field.name, TYPES[field.type].format(value)]);
                 $('detIdxText').textContent = f.parsed.index;
-                return renderVerified(out, fieldRows, result.timestamp, false, `${profile.hexLen} characters · ${profile.name}`, `Typo fixed: ${fixNote(f)}. Correct your copy.`);
+                return renderVerified(out, fieldRows, result.timestamp, false, sizeText(`${profile.hexLen} characters · ${profile.name}`, result.settings),
+                    `${f.changes.length > 1 ? 'Typos' : 'Typo'} fixed: ${fixNote(f)}. Correct your copy.`, result.settings);
             }
             // A stealth token can pass a standard check by chance (MIFARE: 1 in about 5,000), so try stealth after a failed standard check too.
             const st = maybeStealth ? await verifyStealth(bytes, seed) : null;
@@ -1927,11 +2326,11 @@ async function verify() {
                 fieldRows.push(['Key index', st.index]);
                 $('detIdxText').textContent = st.index;
                 const note = st.fix ? `Typo fixed: ${fixNote(st.fix)}. Correct your copy.` : '';
-                return renderVerified(out, fieldRows, st.timestamp, false, `${hex.length} characters · stealth`, note);
+                return renderVerified(out, fieldRows, st.timestamp, false, sizeText(`${hex.length} characters · stealth`, st.settings, true), note, st.settings);
             }
             const noDict = DICT ? '' : ' This browser could not load the text dictionary, so v7 and stealth v3 tokens cannot be checked here.';
             if (std) return showMessage(out, 'Wrong seed, or the token was changed.' + noDict);
-            const fixTried = fixes.length ? ' No single-character fix matches this seed.' : '';
+            const fixTried = fixes.length ? ` No ${fixes.some(f => f.changes.length > 1) ? '' : 'single-character '}fix matches this seed.` : '';
             showMessage(out, stdError + fixTried + (maybeStealth ? ' As a stealth token: wrong seed, or more than one typo.' : '') + noDict);
         } catch (e) {
             console.error(e);
@@ -1961,8 +2360,7 @@ setTheme(document.documentElement.dataset.theme === 'light');
 $('stealthBtn').addEventListener('click', () => {
     stealthOn = !stealthOn;
     $('stealthBtn').setAttribute('aria-checked', String(stealthOn));
-    updateMeter();
-    if (!shownToken) renderCard();
+    settingsChanged();
 });
 
 // Encode / Decode views (custom tabs). The view is kept in the URL hash, so a reload keeps it.
@@ -2022,6 +2420,7 @@ function setProfile(p, focus = false) {
         b.tabIndex = on ? 0 : -1;
         if (on && focus) b.focus();
     }
+    if ($('optKdf').children.length) renderSettings();      // capacity effects depend on the card type
     updateMeter();
     if (!shownToken) renderCard();
 }
@@ -2040,7 +2439,95 @@ $('cardType').addEventListener('keydown', e => {
     if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); setProfile(PROFILES[(i + 1) % PROFILES.length], true); }
     if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); setProfile(PROFILES[(i - 1 + PROFILES.length) % PROFILES.length], true); }
 });
+
+/* ---------------- Advanced settings ---------------- */
+
+// The settings the next token gets (stealth tokens have no error correction to choose).
+const effectiveSettings = () => stealthOn ? forStealth(settings) : { ...settings };
+const ADV = {
+    kdf: { box: 'optKdf', hint: 'optKdfHint', labels: KDFS.map(k => k.name), hints: [
+        'PBKDF2-SHA256 with 600,000 rounds: the standard.',
+        'PBKDF2-SHA256 with 2,400,000 rounds: 4 times the work to guess the seed, and to forge or verify. Use it for every token of this seed: the weakest stretching used sets how hard the seed is to guess.',
+        'scrypt with 32 MB of memory per try: guessing on graphics cards and custom chips gets far more costly. Use it for every token of this seed: the weakest stretching used sets how hard the seed is to guess.'] },
+    ec: { box: 'optEc', hint: 'optEcHint', labels: EC_MODES, hints: [
+        'Catches any 1 or 2 wrong characters; with the seed, one is repaired.',
+        'Repairs any 2 wrong characters, even without the seed. Other damage passes the check about 1 in 268 million times (sticker: 1 in 69 billion).'] },
+    seal: { box: 'optSeal', hint: 'optSealHint', labels: SEAL_SIZES.map(b => `${b} bits`), hints: [
+        'Forging a token by guessing takes about 2.8 × 10¹⁴ tries.',
+        'About 4.3 billion tries to forge a token by guessing. A forger can choose this length for any token, so Decode flags it.',
+        'About 1.8 × 10¹⁹ tries to forge a token by guessing, but a forger can choose a shorter seal: check that Decode shows “64-bit seal”.'] },
+    idx: { box: 'optIdx', hint: 'optIdxHint', labels: INDEX_SIZES.map(n => `${n} chars`), hints: [
+        '2.2 billion possible indexes.', '1.7 million possible indexes.', '2.8 trillion possible indexes.'] }
+};
+function renderSettings() {
+    const eff = effectiveSettings();
+    const capOf = st => log2Big(fieldsLimit(activeProfile, stealthOn, st)) - TIME_BITS;
+    const base = capOf(eff);
+    for (const [key, opt] of Object.entries(ADV)) {
+        const locked = key === 'ec' && stealthOn;
+        [...$(opt.box).children].forEach((b, i) => {
+            const on = eff[key] === i;
+            b.setAttribute('aria-checked', String(on));
+            b.tabIndex = on ? 0 : -1;
+            b.disabled = locked && !on;
+            const d = locked || on ? 0 : capOf({ ...eff, [key]: i }) - base;   // bits for fields gained or lost
+            const delta = b.querySelector('.delta');
+            delta.textContent = Math.abs(d) < 0.05 ? '' : (d > 0 ? '+' : '−') + Math.abs(d).toFixed(1);
+            delta.classList.toggle('gain', d > 0);
+        });
+        let hint = locked ? 'Stealth tokens have no public checksum; with the seed, one wrong character is repaired.' : opt.hints[eff[key]];
+        if (key === 'seal' && stealthOn && eff.seal === 1) hint += ' A stealth token with it is not repaired when mistyped.';
+        $(opt.hint).textContent = hint;
+    }
+    const changed = settingsSummary(eff, stealthOn);
+    $('advSum').textContent = changed.length ? ' · ' + changed.join(' · ') : '';
+    $('advReset').hidden = isDefault(settings);
+    $('advNote').textContent = !changed.length ? 'Changed settings are stored in the token, so Decode needs nothing else.'
+        : stealthOn ? 'A stealth token cannot show its settings, so Decode tries each in turn, which takes longer. Copies of this page from before v8 cannot verify it.'
+        : `Stored in the token (${Math.log2(eff.ec ? 27 : 26).toFixed(1)} bits), so Decode needs nothing else. Copies of this page from before v8 cannot verify it.`;
+    const k = INDEX_SIZES[eff.idx];
+    idxInput.maxLength = k;
+    idxInput.style.setProperty('--idx-len', k);
+    if (idxInput.value.length > k) idxInput.value = idxInput.value.slice(0, k);
+}
+function settingsChanged() {
+    renderSettings();
+    updateMeter();
+    if (!shownToken) renderCard();
+}
+for (const [key, opt] of Object.entries(ADV)) {
+    const box = $(opt.box);
+    opt.labels.forEach((label, i) => {
+        const b = el('button', label);
+        b.type = 'button';
+        b.setAttribute('role', 'radio');
+        b.append(el('span', '', 'delta'));
+        b.addEventListener('click', () => { settings[key] = i; settingsChanged(); });
+        box.append(b);
+    });
+    box.addEventListener('keydown', e => {
+        const n = opt.labels.length, i = settings[key];
+        const next = { ArrowRight: (i + 1) % n, ArrowDown: (i + 1) % n, ArrowLeft: (i + n - 1) % n, ArrowUp: (i + n - 1) % n }[e.key];
+        if (next === undefined || box.children[next].disabled) return;
+        e.preventDefault();
+        settings[key] = next;
+        settingsChanged();
+        box.children[next].focus();
+    });
+}
+$('advBtn').addEventListener('click', () => {
+    const open = $('advBtn').getAttribute('aria-expanded') !== 'true';
+    $('advBtn').setAttribute('aria-expanded', String(open));
+    $('advPanel').hidden = !open;
+});
+$('advReset').addEventListener('click', () => {
+    settings = { ...DEFAULT_SETTINGS };
+    settingsChanged();
+    $('advBtn').focus();
+});
+
 setProfile(PROFILES[0]);
+renderSettings();
 showIdle();
 
 // Starting fields: the same data the old fixed form had (once the text dictionary is loaded).

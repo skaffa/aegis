@@ -12,16 +12,17 @@ The page opens in dark mode; the sun/moon button in the header switches to light
 
 **Forge a token** (Encode)
 1. Enter the **master seed**. This is the only secret; anyone with it can make valid tokens.
-2. Enter a 6-character **key index**, or press the dice for a random one. It tells you later which seed a token belongs to.
+2. Enter a **key index** (6 characters unless changed under Advanced), or press the dice for a random one. It tells you later which seed a token belongs to.
 3. Pick the **card type** (see below).
-4. Add the **data fields** you want with **Add field**. The bar above the list shows how many bits are used.
-5. Optionally switch on **Stealth** (see [Stealth tokens](#stealth-tokens)).
-6. Press **Forge token**. The token appears on the card preview; **Copy** gives the bare hex string without spaces.
+4. Optionally open **Advanced** to change the key stretching, error correction, seal length or key index length (see [Advanced settings](#advanced-settings)). The defaults suit most uses.
+5. Add the **data fields** you want with **Add field**. The bar above the list shows how many bits are used.
+6. Optionally switch on **Stealth** (see [Stealth tokens](#stealth-tokens)).
+7. Press **Forge token**. The token appears on the card preview; **Copy** gives the bare hex string without spaces.
 
-If you change anything that affects the token after forging (seed, key index, card type, Stealth, a field or a value), the card dims, shows **Changed since forging** and the button becomes **Forge again**. Changing it back clears the warning.
+If you change anything that affects the token after forging (seed, key index, card type, an advanced setting, Stealth, a field or a value), the card dims, shows **Changed since forging** and the button becomes **Forge again**. Changing it back clears the warning.
 
 **Verify a token** (Decode)
-Paste the token (spaces and line breaks are ignored), enter the seed and press **Verify**. For standard tokens the detected key index appears as soon as the whole token is in, before the seed is entered, and a typo is caught by the checksum even without the seed (every single wrong character and every pair of them). If one character is wrong, Decode says which one and what it should be; with the seed it repairs it, as long as the seal confirms the fix, and tells you so you can correct your copy. Stealth tokens are recognised automatically, but only once the seed is entered.
+Paste the token (spaces and line breaks are ignored), enter the seed and press **Verify**. For standard tokens the detected key index appears as soon as the whole token is in, before the seed is entered, and a typo is caught by the checksum even without the seed (every single wrong character and every pair of them). If one character is wrong, Decode says which one and what it should be (if more than one repair is possible, it lists them); with the seed it repairs it, as long as the seal confirms the fix, and tells you so you can correct your copy. Stealth tokens are recognised automatically, but only once the seed is entered. A token made with changed advanced settings carries them, so Decode needs nothing extra; it names them under the result.
 
 ## Card types
 
@@ -161,14 +162,54 @@ The plaintext (stealth v3) is one integer from the same entropy coder as a v7 bo
 
 - **Size:** a MIFARE stealth token is always 96 characters (a full sector) with 241.8 bits for fields, 19.7 fewer than standard (the salt costs 32 bits, the missing checksum gives 12.3 back). A sticker stealth token is as long as its data needs plus 0–16 random bytes (at least 38 characters), so its length is no fingerprint; it holds up to 1,369.8 bits of fields, so every field combination still fits.
 - **Decoding:** there is no switch. Decode first runs the standard checks. If they fail, or the standard seal does not match, it tries the token as a stealth token with the entered seed.
-- **Typos:** without the seed, a stealth token cannot be checked at all. With the seed, if the token fails, the page tries every single-character change outside the first 8 characters (the salt) and reports the fix, for example "character 41 should be 3, not 5". With all three stealth versions tried, that is at most 3,963 seal checks for a MIFARE token; it raises the chance of a forgery passing from 1 in 2.8 × 10¹⁴ to about 1 in 7 × 10¹⁰ (sticker-size tokens about 1 in 1.6 × 10¹⁰).
+- **Typos:** without the seed, a stealth token cannot be checked at all. With the seed, if the token fails, the page tries every single-character change outside the first 8 characters (the salt) and reports the fix, for example "character 41 should be 3, not 5". Every way of reading the token is tried (stealth v1 to v3, and v4 with each key stretching and seal length), which for a MIFARE token means at most 7,926 checks of a 48-bit seal, 3,963 of a 64-bit seal and 3 of a 32-bit seal. A forged token therefore passes about 1 in 1.4 × 10⁹ times, mostly through the three 32-bit readings (1 in 3.5 × 10¹⁰ without them; before v8: 1 in 7 × 10¹⁰). For sticker-size tokens it is about 1 in 1.2 × 10⁹.
 - **Key index:** only shown after a successful verify.
 - **What it cannot hide:** that something is stored. Random bytes in a sector, or a hex string on a sticker or in a QR code, look like encrypted data from any system, just not from this one.
-- **Versions:** no version number is stored. Each stealth format has its own HKDF labels (`aegis/s1/…` to `aegis/s3/…`) and an entry in `STEALTH.VERSIONS`; the decoder tries each version, which costs no extra key stretching.
+- **Versions:** no version number is stored. Each stealth format has its own HKDF labels (`aegis/s1/…` to `aegis/s4/…`); v1 to v3 are listed in `STEALTH.VERSIONS`. The decoder tries each version, which costs no extra key stretching, except for v4 tokens with a slower stretching (see [Advanced settings](#advanced-settings)).
+
+## Advanced settings
+
+Under **Advanced** (Encode view, below the card type). Nothing changes until you pick something: with the defaults the page makes the v7 and stealth v3 tokens described above, byte for byte. Any other choice makes a v8 token (stealth: v4) that stores which settings it uses, so Decode needs nothing extra. Copies of the page from before v8 cannot verify these tokens.
+
+| Setting | Choices (default first) | What it does |
+|---|---|---|
+| Key stretching | PBKDF2 · PBKDF2 ×4 · scrypt | How the seed is stretched into keys: PBKDF2-SHA256 with 600,000 rounds, with 2,400,000 rounds (4 times the work to guess a seed, and to forge or verify), or scrypt (N = 2¹⁵, r = 8, p = 1: 32 MB of memory per try, which makes guessing on graphics cards and custom chips far more costly). In Chromium on a desktop: 0.12 s, 0.55 s and 0.3 s per token |
+| Error correction | Standard · Strong | Standard: the v7 checksum (any 1 or 2 wrong characters caught, 1 repaired with the seed). Strong: 7 check characters (sticker: 9) that repair any 2 wrong characters, even without the seed. Not for stealth tokens: a public check would make them recognisable |
+| Seal | 48 · 32 · 64 bits | How many tries forging a token by guessing takes: about 2.8 × 10¹⁴, 4.3 × 10⁹ or 1.8 × 10¹⁹. See the warning below |
+| Key index | 6 · 4 · 8 characters | 2.2 × 10⁹, 1.7 × 10⁶ or 2.8 × 10¹² possible indexes |
+
+**Room for fields** (bits) with one setting changed; changes add up. On standard tokens the first changed setting costs 4.7 bits for storing the settings; on stealth tokens 1.6.
+
+| Setting | MIFARE | MIFARE stealth | Sticker | Sticker stealth |
+|---|---|---|---|---|
+| Defaults | 261.5 | 241.8 | 1,372.1 | 1,369.8 |
+| PBKDF2 ×4 or scrypt | 256.8 | 240.3 | 1,367.4 | 1,368.3 |
+| Strong error correction | 241.1 | – | 1,345.1 | – |
+| 32-bit seal | 272.8 | 256.3 | 1,383.4 | 1,368.3 |
+| 64-bit seal | 240.8 | 224.3 | 1,351.4 | 1,368.3 |
+| 4-character index | 267.2 | 250.6 | 1,377.8 | 1,370.6 |
+| 8-character index | 246.5 | 229.9 | 1,357.1 | 1,365.9 |
+
+Sticker stealth tokens are sized for the largest possible body with their settings, so every field combination fits them. Standard sticker tokens with strong error correction, a 64-bit seal or an 8-character index have less than the 1,364.5 bits the costliest combination needs: the meter shows when fields don't fit.
+
+**The seal length is chosen by whoever makes the token.** Because it is stored in the token, Decode accepts 32-, 48- and 64-bit seals, so a forger can always pick 32 bits: about 4.3 billion tokens checked per success instead of 2.8 × 10¹⁴, if they can get that many checked. Decode names any seal other than 48 bits under the result and flags a 32-bit one; a 64-bit seal only adds protection if you reject tokens that don't show it. In the same way a seed is only as hard to guess as the weakest key stretching any of its tokens used, so pick one stretching per seed.
+
+### Token format with changed settings (v8)
+
+`Y = code × Q + (masked index × N + ciphertext) × 2^S + seal`
+
+- **code**: which settings, 26 combinations with standard error correction and 27 with strong, all equally likely (4.70 or 4.75 bits). *Q* = ⌊values *Y* can take / combinations⌋, *S* = seal bits, *N* = ⌊*Q* / (36^*k* × 2^*S*)⌋ for a *k*-character index.
+- **Standard error correction:** `X = m × Y + r8`, with v7's *m* and *r8* = 36 (MIFARE) or 51 (sticker). *r8* − *r* is not a change one wrong character can make, so one typo never turns a v7 token into a v8 token or back. Like *r*, *r8* fails blank, repeating and near-blank data and older tokens. A token with one typo can still look like a token of the other kind with a different typo (for about 1 single typo in 4 on MIFARE, 1 in 3 on a sticker: 15 × 96 / 5,071 and 15 × 374 / 13,305 wrong changes on average land on the other remainder). Decode then lists every repair, and the seal decides.
+- **Strong error correction:** *Y* in hex (89 characters, sticker 365), then the check characters of a BCH code over GF(16), one element per hex character, with 4 consecutive roots: GF(16²) with roots η⁰…η³ of order 255 for MIFARE (7 characters), GF(16³) with roots η¹⁰⁶…η¹⁰⁹ of order 819 for the sticker (9). These are the shortest such codes at these lengths. It corrects any 2 wrong characters; other damage passes the check about 1 in 2²⁸ (2³⁶) times, and with 3 or more wrong characters Decode may suggest a repair that the seal then rejects. A fixed offset on the check characters keeps blank data, and anything one character from it, more than 2 characters from any valid token, and makes no repeating data or older token valid. `tools/choose-check.js` finds *r8*, the codes and the offsets.
+- **Keys:** the chosen stretch of the seed, with salt `aegis-crypto-forge/v8/` + `pbkdf2-600k`, `pbkdf2-2400k` or `scrypt-32m` + `/` + key index, split with HKDF (`aegis/v8/<settings>/mac` and `…/enc`, settings written as for example `e1k2s64i8`). The seal is HMAC-SHA256 over `aegis/v8`, token length, the settings, index and body; the index mask hashes `aegis/v8/index`, the settings and the seal. Encryption as in v7.
+- **scrypt** follows RFC 7914: its two PBKDF2 steps use the browser's crypto, the memory-hard middle (ROMix with Salsa20/8) is plain JavaScript that pauses now and then to keep the page responsive. The tests compare it with Node's built-in scrypt.
+- **Decoding:** strong v8 is tried first (its check is the strictest), then v7, v8 with standard error correction, v6 and v5; a token that passes more than one is tried as each, and the seal decides.
+
+**Stealth v4** (stealth with changed settings): salt (4 bytes) ‖ seal (4, 6 or 8 bytes) ‖ ciphertext. The plaintext starts with which index length (1 of 3) and the index, then the v7 body. Keys: the chosen stretch with salt `aegis-crypto-forge/stealth/` (+ `pbkdf2-2400k/` or `scrypt-32m/`) + the token's salt; HKDF labels `aegis/s4/mac`, `aegis/s4/enc`; the seal covers `aegis/s4`, the settings, salt, length and plaintext. Nothing in the token shows its settings, so Decode tries PBKDF2 first (stealth v1 to v4, every seal length), then PBKDF2 ×4, then scrypt. A stealth token with a slower stretching takes longer to verify, and so does any stealth check with a wrong seed (about 1.5 s on a desktop). A 32-bit stealth seal is never searched for typos: with that many tries, so short a seal could match by chance.
 
 ## Older tokens
 
-v6 and v5 tokens (standard; v5 starts with `5`) and stealth v1 and v2 tokens can still be **verified**; new tokens are always v7 and stealth v3. Nothing needs reissuing: the older formats have the same seal, key stretching and encryption strength, only less room.
+v6 and v5 tokens (standard; v5 starts with `5`) and stealth v1 and v2 tokens can still be **verified**; new tokens are v7 and stealth v3, or v8 and stealth v4 with changed advanced settings. Nothing needs reissuing: the older formats have the same seal, key stretching and encryption strength, only less room.
 
 v4 tokens (the previous 96/392-character format) are refused as unsupported; only test tokens were ever made in it.
 
@@ -176,7 +217,8 @@ v4 tokens (the previous 96/392-character format) are refused as unsupported; onl
 
 ## Security notes
 
-- **The seed is the only real protection.** Use a long, random seed. Each guess costs an attacker 600,000 rounds of key stretching, but a short or common seed can still be guessed from a single token.
+- **The seed is the only real protection.** Use a long, random seed. Each guess costs an attacker 600,000 rounds of key stretching (more with a slower stretching under Advanced), but a short or common seed can still be guessed from a single token.
+- **Seal length:** a forger can choose a 32-bit seal even if you never do; see [Advanced settings](#advanced-settings).
 - **MIFARE Classic keys don't protect the data.** The card's built-in encryption (Crypto1) is broken, and phone-formatted cards use public keys anyway. Anyone can read, wipe or overwrite a sector. They can't forge a valid token, but they can erase one or copy a valid token from another card.
 - **Tokens can be copied by design.** They are deliberately not tied to a card or its ID, so the same token verifies wherever it is read: chip, QR code or sticker.
 - **Test seed:** `aegis-test-seed-2026` (index `TEST01`) is published here and used for the test token below. Never use it for real cards.
@@ -193,7 +235,7 @@ It uses 81.0 of the 261.5 bits. The card held a v5 token with the same fields be
 
 ## Tests
 
-`tests/e2e.js` runs the page in headless Chromium. It covers both card types, every field type at its limits, 2,000 random encode/decode round trips (checking that the body is exactly as big as the meter says and that a set that fits always fits), the field-set coding, the worst case (the costliest texts it can find, and the bound, must fit the sticker), fixed v7 test vectors, the letter model and the dictionary, the checksum's typo guarantee (every 1- and 2-character typo at both lengths, checked exhaustively) and its remainder, typo repair (with and without the seed), tampered and mistyped tokens, stealth tokens (including typo repair), fixed v6, v5 and stealth-v1 tokens, the legacy format, the custom menus, and the layout on phone and desktop widths.
+`tests/e2e.js` runs the page in headless Chromium. It covers both card types, every field type at its limits, 2,000 random encode/decode round trips (checking that the body is exactly as big as the meter says and that a set that fits always fits), the field-set coding, the worst case (the costliest texts it can find, and the bound, must fit the sticker), fixed v7 test vectors, the letter model and the dictionary, the checksum's typo guarantee (every 1- and 2-character typo at both lengths, checked exhaustively) and its remainder, typo repair (with and without the seed), tampered and mistyped tokens, stealth tokens (including typo repair), fixed v6, v5 and stealth-v1 tokens, the legacy format, the custom menus, and the layout on phone and desktop widths. For the advanced settings: v8 round trips for every setting with the standard stretching and a few with the slower ones, on both card types, fixed v8 vectors, the room per setting, scrypt against Node's built-in scrypt (including the 32 MB setting), the BCH code (every single wrong character and 2,000 random pairs per size, blank and repeating data, older tokens), the second remainder, typo repair of v8 tokens, stealth v4 tokens, and the Advanced panel itself.
 
 ```bash
 npm install --no-save playwright && npx playwright install chromium

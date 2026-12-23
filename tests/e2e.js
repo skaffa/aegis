@@ -35,6 +35,18 @@ const V7_VECTOR = {
   dictSha: '656b5970f716c940b9310fa85f2514030ddc1715ad5e32b6b4cf6aae300ad910'
 };
 const V7_CHECK = { 96: [5071n, 18n], 374: [13305n, 25n] };      // hex length: modulus, remainder
+// Fixed v8 vectors (changed advanced settings): same seed, time and fields as V7_VECTOR (small: MIFARE, all: sticker).
+const V8_VECTOR = [
+  { profile: 'classic', settings: { kdf: 2, ec: 0, seal: 1, idx: 1 }, index: 'FX0K',
+    token: 'D87B6C27821FE71C19FCEABC149FE1CD0197A767CF595F628DD8A0EBA1E890EDE071F055F67AD88BF11B0A3A9D9A33F7' },
+  { profile: 'classic', settings: { kdf: 0, ec: 1, seal: 0, idx: 0 }, index: 'FIX0K5',
+    token: '0334DA74C32EFD659F2A5FE83BD6AD038006BAB473CDD56CC6E86C3490D7C36687CEEAD88D881967D5BDEF704F60D323' },
+  { profile: 'sticker', settings: { kdf: 1, ec: 1, seal: 2, idx: 2 }, index: 'FIX0K5AB',
+    token: 'A6957515DB9E54779BE0B4BCC723E527F36633A8B284104C3176D4C4E5D205412F6FAED6A7CA4BB846C8AA65E21EF8266254A88B3A4BD2C8D641FD82E8AA19FADC3EB97C8090CA2C34C56CFB4EF26E2E742B1939E81EC625F868A2602EAE58B7182ADC431A944C0CC00C724442AF0244339B2F8E36393BD0C0AD14754FB31735CCEE141E5CB6AD85E02EDFB86950499F6B75BD137CA69DA8EB51AC93D3F578016E9EAB53DDB9AFEA0C740132A46A239E7C040D5FADC8046559604E' },
+  { profile: 'sticker', settings: { kdf: 0, ec: 0, seal: 2, idx: 0 }, index: 'FIX0K5',
+    token: '366D2BB35289A1A12AB82EF4AE3BF852192B214728FE7A1A7EF5457E66E8B166C086766344F8BCBF5BE66D5ED722927D73F910C268C345837501C3D772EE17AD151B7348A8C32047282CC07C770D44E6A2F6102004390B41782E050D41C4B83D8B95961F44FC72E57FF1181782E3BB2906E3F622509F2D8F861B7A86E7B469E39FF0FE46D6DF87BA873B89EC427E875B72899E154B9B4E2EB4D80FF710179A4B03BC1BF20EE46D2B2898C67C120F21AC14C99398242FE6336EECCC' }
+];
+const V8_R = { 96: 36n, 374: 51n };                             // v8 standard error correction: same modulus, this remainder
 const SEED = 'Correct Horse Battery';
 
 let failures = 0;
@@ -45,6 +57,7 @@ const check = (name, cond, extra = '') => {
 function crc16(a) { let c = 0xFFFF; for (const b of a) { c ^= b << 8; for (let i = 0; i < 8; i++) c = (c & 0x8000) ? ((c << 1) ^ 0x1021) & 0xFFFF : (c << 1) & 0xFFFF; } return c; }
 const crcXor = hex => { const b = Buffer.from(hex, 'hex'), n = b.length; return crc16(b.subarray(0, n - 2)) ^ ((b[n - 2] << 8) | b[n - 1]); };
 const v7Ok = hex => { const [m, r] = V7_CHECK[hex.length]; return BigInt('0x' + hex) % m === r; };
+const v8Ok = hex => BigInt('0x' + hex) % V7_CHECK[hex.length][0] === V8_R[hex.length];
 // Change one bit of Y and rebuild X = m * Y + r, so the checksum still passes (a forger who knows the format).
 // Would a standard check (v7, v6 or v5) accept this hex? Random data: MIFARE about 1 in 5,000.
 const passesStandard = hex => (hex.length in V7_CHECK && v7Ok(hex)) || [0, V6_CRC_XOR].includes(crcXor(hex));
@@ -105,7 +118,7 @@ const oneLine = s => s.replace(/\n/g, ' | ');
       if (gap > 0.001) costErrors++;
       // a set that fits must fit in the real body at any second
       const idx = BigInt(rnd(2 ** 31));
-      const real = stealth ? fieldsWriter(entries, c, idx).value(timeOffset(ts)) : w.value(timeOffset(ts));
+      const real = stealth ? fieldsWriter(entries, c, [[idx, INDEX_LIMIT]]).value(timeOffset(ts)) : w.value(timeOffset(ts));
       if (real >= (stealth ? 1n << BigInt(stealthPtBits(profile)) : v7N(profile))) fitErrors++;
       const r = new AnsReader(real);
       const idxBack = stealth ? r.digit(INDEX_LIMIT) : idx;
@@ -159,6 +172,12 @@ const oneLine = s => s.replace(/\n/g, ' | ');
     res.biggest = [bm.fits, bs.fits, ...bitsText(bm)];           // as the meter shows it: used rounded up, room down
     // ... and so must the bound itself: 6 texts at the bound, 9 numbers at their largest, the costliest set of 15
     res.boundFits = [numMax <= 34, 6 * textBound + 9 * 34 + 1 + Math.log2(16 * binom(23, 15)) + 0.01 <= bs.cap, +(6 * textBound + 9 * 34 + 1 + Math.log2(16 * binom(23, 15))).toFixed(1)];
+    // stealth sticker tokens with changed settings are sized for that bound plus the timestamp (WORST_BODY_BITS)
+    const bound = 6 * textBound + 9 * 34 + 1 + Math.log2(16 * binom(23, 15)) + 0.01;
+    const v4Settings = [];
+    for (let c = 1; c < 27; c++) v4Settings.push(settingsOfCombo(c, 0));
+    res.worstBody = [bound + TIME_BITS <= WORST_BODY_BITS, v4Settings.every(st => measureFields(biggest, { forgeDay: 0 }, PROFILES[1], true, st).fits),
+      v4Settings.every(st => bound <= measureFields([], { forgeDay: 0 }, PROFILES[1], true, st).cap)];
     res.caps = PROFILES.map(p => [p.id, p.hexLen, +measureFields([], { forgeDay: 0 }, p, false).cap.toFixed(1), +measureFields([], { forgeDay: 0 }, p, true).cap.toFixed(1)]);
     const sha = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(x => x.toString(16).padStart(2, '0')).join('');
     res.modelSha = await sha(TEXT_MODEL_B64);
@@ -183,7 +202,7 @@ const oneLine = s => s.replace(/\n/g, ' | ');
         const from = parseInt(tok[pos], 16), to = (from + 1 + rnd(15)) % 16;
         const v7 = (await findFixes(hexToBytes(tok.slice(0, pos) + to.toString(16).toUpperCase() + tok.slice(pos + 1)), profile)).filter(f => f.parsed.version === 7);
         res.fixes.runs++;
-        if (v7.length !== 1 || v7[0].pos !== pos || v7[0].to !== from || v7[0].parsed.index !== 'FIX0K5') res.fixes.bad++;
+        if (v7.length !== 1 || v7[0].changes.length !== 1 || v7[0].changes[0].pos !== pos || v7[0].changes[0].to !== from || v7[0].parsed.index !== 'FIX0K5') res.fixes.bad++;
       }
     }
     // the pinned v7 vectors and the v6 vectors verify, with all their fields
@@ -213,6 +232,7 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   check('costliest texts found stay under the text bound', Object.values(unit.worstText).every(([s, b]) => s.length === 31 && b <= unit.textBound && b > unit.textBound - 1), JSON.stringify(unit.worstText));
   check('largest field combination fits the sticker, standard and stealth', unit.biggest[0] && unit.biggest[1], JSON.stringify(unit.biggest));
   check('worst case by bound (6 texts, 9 numbers, 15-field set) fits the stealth sticker', unit.boundFits[0] && unit.boundFits[1], JSON.stringify(unit.boundFits));
+  check('... with any advanced setting too (stealth sticker sized for the worst body)', unit.worstBody.every(Boolean), JSON.stringify(unit.worstBody));
   check('letter model table unchanged', unit.modelSha === V6_VECTOR.modelSha, unit.modelSha);
   check('dictionary unchanged (17,717 words)', unit.dictSha === V7_VECTOR.dictSha && unit.dictWords === 17717, unit.dictSha);
   check('typical texts cost less than in v6', unit.textCost['1.0'] < 8 && unit.textCost['JAN DE VRIES'] < 44 && unit.textCost['SPARE PARTS - BATCH 7/2026'] < 92, JSON.stringify(unit.textCost));
@@ -247,6 +267,14 @@ const oneLine = s => s.replace(/\n/g, ' | ');
     check('blank, repeating and near-blank data never pass the v7 checksum', blanks.every(h => !v7Ok(h)), String(blanks.filter(v7Ok).length));
     const older = [OLD_V4, CARD_V5, OLD.s1classic, OLD.v5sticker, V6_VECTOR.classic, V6_VECTOR.sticker];
     check('tokens made before v7 never pass the v7 checksum', older.every(h => !v7Ok(h)));
+    // v8 with standard error correction: another remainder, never one typo away from v7's
+    let crossings = 0;
+    for (const [len, [m, r]] of Object.entries(V7_CHECK)) {
+      const M = Number(m), d = Number(((V8_R[len] - r) % m + m) % m);
+      for (let i = 0, q = 1; i < Number(len); i++, q = q * 16 % M) for (let e = 1; e <= 15; e++) if (e * q % M === d || (M - e * q % M) % M === d) crossings++;
+    }
+    check('one typo never turns a v7 token into a v8 one or back', crossings === 0, String(crossings));
+    check('blank, repeating and near-blank data and older tokens never pass the v8 checksum', [...blanks, ...older, CARD.token, V7_VECTOR.classic, V7_VECTOR.sticker].every(h => !v8Ok(h)));
   }
   // The v6 checksum constant: no single wrong character and no swapped neighbours turn a token of one version into a valid token of the other.
   {
@@ -264,6 +292,141 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   }
   check('Dutch amount format', unit.formats.amount === '-1.234.567,89' && unit.formats.amount2 === '0,05');
   check('date validation', unit.dateErr[0] === 'not a real date' && /range/.test(unit.dateErr[1]) && unit.dateErr[2] === 0);
+
+  // ---------------- v8: advanced settings (unit checks inside the page) ----------------
+  const SCRYPT_CASES = [['password', 'NaCl', 1024, 8, 16], ['pleaseletmein', 'SodiumChloride', 16384, 8, 1], ['Correct Horse Battery', 'aegis', 32768, 8, 1]];
+  const OLDER = [OLD_V4, CARD.token, CARD_V5, OLD.s1classic, OLD.v5sticker, V6_VECTOR.classic, V6_VECTOR.sticker, V7_VECTOR.classic, V7_VECTOR.sticker];
+  const u8 = await p.evaluate(async ({ V8_VECTOR, SCRYPT_CASES, OLDER, OLD_SEED }) => {
+    const res = {};
+    const rnd = n => Math.floor(Math.random() * n);
+    const toHex = buf => Array.from(new Uint8Array(buf), x => x.toString(16).padStart(2, '0')).join('');
+    res.scrypt = [];
+    for (const [pw, salt, N, r, pp] of SCRYPT_CASES) res.scrypt.push(toHex(await scrypt(new TextEncoder().encode(pw), new TextEncoder().encode(salt), { N, r, p: pp }, 64)));
+    // BCH code: every single wrong character and random pairs are corrected exactly; blank data and
+    // anything one character from it is not within 2 of a valid token; repeating data and older tokens are not valid.
+    const set = (h, i, d) => h.slice(0, i) + d.toString(16).toUpperCase() + h.slice(i + 1);
+    res.bch = {};
+    for (const profile of PROFILES) {
+      const C = BCH[profile.id], L = profile.hexLen;
+      const data = () => { let v = 0n; for (let i = 0; i < L - C.r; i++) v = v * 16n + BigInt(rnd(16)); return v; };
+      let bad = 0, runs = 0;
+      const word = C.encode(data());
+      if (!C.valid(word) || word.length !== L || C.correct(word).length) bad++;
+      for (let i = 0; i < L; i++) for (let e = 1; e < 16; e++) {
+        const from = parseInt(word[i], 16), fx = C.correct(set(word, i, from ^ e)); runs++;
+        if (!fx || fx.length !== 1 || fx[0].pos !== i || fx[0].to !== from) bad++;
+      }
+      for (let t = 0; t < 2000; t++) {
+        const w = C.encode(data()), i = rnd(L); let j = rnd(L - 1); if (j >= i) j++;
+        const a = parseInt(w[i], 16), b = parseInt(w[j], 16);
+        const fx = C.correct(set(set(w, i, a ^ (1 + rnd(15))), j, b ^ (1 + rnd(15)))); runs++;
+        const want = [[i, a], [j, b]].sort((x, y) => x[0] - y[0]).join();
+        if (!fx || fx.length !== 2 || fx.map(f => [f.pos, f.to]).sort((x, y) => x[0] - y[0]).join() !== want) bad++;
+      }
+      let blankHits = 0, patternHits = 0;
+      for (const c of '0F') {
+        const blank = c.repeat(L);
+        if (C.correct(blank) !== null) blankHits++;
+        for (let i = 0; i < L; i++) for (const d of '0123456789ABCDEF') if (d !== c && C.correct(blank.slice(0, i) + d + blank.slice(i + 1)) !== null) blankHits++;
+      }
+      for (let per = 1; per <= 3; per++) for (let v = 0; v < 16 ** per; v++) {
+        const unit = v.toString(16).toUpperCase().padStart(per, '0');
+        if (C.valid(unit.repeat(Math.ceil(L / per)).slice(0, L))) patternHits++;
+      }
+      const olderHits = OLDER.filter(t => t.length === L && C.valid(t)).length;
+      res.bch[profile.id] = { checkChars: C.r, runs, bad, blankHits, patternHits, olderHits };
+    }
+    // Round trips: every setting with the standard stretch, and a few with the slower ones, on both card types.
+    const F = n => FIELDS.find(f => f.name === n);
+    const ts = 1798761600 + 12345, fd = forgeDayOf(ts);
+    const entries = [{ field: F('Internal ID'), value: 4242n }, { field: F('Name / Label'), value: 'JAN DE VRIES' }, { field: F('Expiry Date'), value: fd + 730 }];
+    const want = '4242|31-12-2028|JAN DE VRIES';                // list order
+    const fmt = r => r.fields.map(f => TYPES[f.field.type].format(f.value)).join('|');
+    const sameSettings = (a, b) => ['kdf', 'ec', 'seal', 'idx'].every(k => a[k] === b[k]);
+    const settingsList = [];
+    for (let ec = 0; ec < 2; ec++) for (let c = 0; c < 9; c++) { const st = settingsOfCombo(c, ec); if (!isDefault(st)) settingsList.push(st); }
+    settingsList.push({ kdf: 1, ec: 0, seal: 0, idx: 0 }, { kdf: 1, ec: 1, seal: 2, idx: 1 }, { kdf: 2, ec: 0, seal: 1, idx: 2 }, { kdf: 2, ec: 1, seal: 0, idx: 0 });
+    res.trips = { runs: 0, bad: [] };
+    for (const profile of PROFILES) for (const st of settingsList) {
+      const index = 'Q7ZK3W9P'.slice(0, INDEX_SIZES[st.idx]);
+      const tok = await buildToken({ seed: 'trip seed', index, timestamp: ts, entries, profile, settings: st });
+      const cands = await parseCandidates(hexToBytes(tok), profile);
+      const v8 = cands.filter(c => c.version === 8);
+      const ok = v8.length === 1 && await verifyToken(v8[0], 'trip seed');
+      const wrong = (await Promise.all(cands.map(c => c.index ? verifyToken(c, 'trip seed!') : null))).some(Boolean);
+      res.trips.runs++;
+      if (tok.length !== profile.hexLen || !v8.length || !sameSettings(v8[0].settings, st) || v8[0].index !== index || v8[0].lay.strong !== (st.ec === 1)
+          || (st.ec === 1) !== BCH[profile.id].valid(tok) || !ok || fmt(ok) !== want || ok.timestamp !== ts || !sameSettings(ok.settings, st) || wrong)
+        res.trips.bad.push([profile.id, JSON.stringify(st), tok]);
+    }
+    // Pinned vectors: same token every time, and they verify
+    res.v8 = [];
+    for (const v of V8_VECTOR) {
+      const profile = PROFILES.find(x => x.id === v.profile);
+      const all = [
+        { field: F('Internal ID'), value: 4242n }, { field: F('Version'), value: '2.1' },
+        { field: F('Expiry Date'), value: fd + 730 }, { field: F('Valid From'), value: 30000 },
+        { field: F('Name / Label'), value: 'JAN DE VRIES' }, { field: F('Amount'), value: -125050n },
+        { field: F('Flag 2'), value: true }, { field: F('Number A'), value: -7n }, { field: F('Note'), value: 'SPARE PARTS - BATCH 7/2026' }];
+      const small = all.filter(e => ['Internal ID', 'Version', 'Expiry Date', 'Name / Label', 'Flag 2', 'Number A'].includes(e.field.name));
+      const tok = await buildToken({ seed: OLD_SEED, index: v.index, timestamp: ts, entries: profile.id === 'classic' ? small : all, profile, settings: v.settings });
+      const c8 = (await parseCandidates(hexToBytes(v.token), profile)).find(c => c.version === 8);
+      const out = c8 && await verifyToken(c8, OLD_SEED);
+      res.v8.push([tok === v.token, c8 && c8.index, out ? out.timestamp === ts && fmt(out) : null]);
+    }
+    // Room for fields per setting (MIFARE / sticker; standard and stealth), as documented in the README
+    res.caps = {};
+    for (const [name, st] of [['default', DEFAULT_SETTINGS], ['PBKDF2 x4 or scrypt', { kdf: 2, ec: 0, seal: 0, idx: 0 }], ['strong', { kdf: 0, ec: 1, seal: 0, idx: 0 }],
+      ['seal 32', { kdf: 0, ec: 0, seal: 1, idx: 0 }], ['seal 64', { kdf: 0, ec: 0, seal: 2, idx: 0 }], ['index 4', { kdf: 0, ec: 0, seal: 0, idx: 1 }], ['index 8', { kdf: 0, ec: 0, seal: 0, idx: 2 }]])
+      res.caps[name] = PROFILES.flatMap(pr => [false, true].map(stealth => +measureFields([], { forgeDay: 0 }, pr, stealth, st).cap.toFixed(1)));
+    // Typo repair: two wrong characters in a strong token are found without the seed; one in a standard v8 token too
+    res.repair = { runs: 0, bad: 0 };
+    for (const v of V8_VECTOR) {
+      const profile = PROFILES.find(x => x.id === v.profile), strong = v.settings.ec === 1, L = v.token.length;
+      for (let t = 0; t < (profile.id === 'classic' ? 20 : 8); t++) {
+        const i = rnd(L); let j = rnd(L - 1); if (j >= i) j++;
+        const a = parseInt(v.token[i], 16), b = parseInt(v.token[j], 16);
+        let typo = set(v.token, i, a ^ (1 + rnd(15)));
+        if (strong) typo = set(typo, j, b ^ (1 + rnd(15)));
+        const fixes = await findFixes(hexToBytes(typo), profile);
+        const hit = fixes.find(f => f.parsed.version === 8 && f.changes.map(c => c.pos + ':' + c.to).sort().join() === (strong ? [i + ':' + a, j + ':' + b] : [i + ':' + a]).sort().join());
+        res.repair.runs++;
+        if (!hit || hit.parsed.index !== v.index || (strong && fixes[0] !== hit) || !(await verifyToken(hit.parsed, OLD_SEED))) res.repair.bad++;
+      }
+    }
+    // Stealth tokens with changed settings (version 4): verify, report the settings, repair a typo (not with a 32-bit seal)
+    res.stealth = [];
+    for (const [pid, st] of [['classic', { kdf: 0, ec: 0, seal: 1, idx: 0 }], ['classic', { kdf: 0, ec: 0, seal: 2, idx: 2 }], ['sticker', { kdf: 0, ec: 0, seal: 0, idx: 1 }],
+                             ['sticker', { kdf: 1, ec: 0, seal: 0, idx: 0 }], ['classic', { kdf: 2, ec: 0, seal: 0, idx: 0 }]]) {
+      const profile = PROFILES.find(x => x.id === pid), index = 'Q7ZK3W9P'.slice(0, INDEX_SIZES[st.idx]);
+      const tok = await buildStealthToken({ seed: 'trip seed', index, timestamp: ts, entries, profile, settings: st });
+      const okExact = await verifyStealth(hexToBytes(tok), 'trip seed');
+      const pos = tok.length - 5, typo = set(tok, pos, parseInt(tok[pos], 16) ^ 9);
+      const okTypo = await verifyStealth(hexToBytes(typo), 'trip seed');
+      res.stealth.push([pid, JSON.stringify(st), tok.length, !!okExact && okExact.index === index && fmt(okExact) === want && okExact.timestamp === ts && sameSettings(okExact.settings, st) && !okExact.fix,
+        st.seal === 1 ? okTypo === null : !!okTypo && okTypo.fix.pos === pos && fmt(okTypo) === want]);
+    }
+    res.stealthWrongSeed = await verifyStealth(hexToBytes(await buildStealthToken({ seed: 'trip seed', index: 'Q7ZK3W', timestamp: ts, entries, profile: PROFILES[0], settings: { kdf: 2, ec: 0, seal: 0, idx: 0 } })), 'trip seed!');
+    return res;
+  }, { V8_VECTOR, SCRYPT_CASES, OLDER, OLD_SEED: OLD.seed });
+  console.log('v8:', JSON.stringify(u8));
+  {
+    const nodeScrypt = SCRYPT_CASES.map(([pw, salt, N, r, pp]) => require('crypto').scryptSync(pw, salt, 64, { N, r, p: pp, maxmem: 256 * 1024 * 1024 }).toString('hex'));
+    check('scrypt matches Node (OpenSSL), including the 32 MB setting', JSON.stringify(u8.scrypt) === JSON.stringify(nodeScrypt), JSON.stringify(u8.scrypt));
+    const b = u8.bch;
+    check('BCH: 7 check characters (MIFARE), 9 (sticker)', b.classic.checkChars === 7 && b.sticker.checkChars === 9);
+    check('BCH corrects every single wrong character and 2000 random pairs, per card type', b.classic.bad === 0 && b.sticker.bad === 0 && b.classic.runs === 96 * 15 + 2000 && b.sticker.runs === 374 * 15 + 2000, JSON.stringify(b));
+    check('BCH: blank data, and one character from it, is never within 2 characters of a valid token', b.classic.blankHits === 0 && b.sticker.blankHits === 0);
+    check('BCH: repeating data and older tokens are not valid', b.classic.patternHits + b.sticker.patternHits + b.classic.olderHits + b.sticker.olderHits === 0);
+    check(`v8 round trips: ${u8.trips.runs} setting and card combinations verify with the seed, fail without it`, u8.trips.bad.length === 0 && u8.trips.runs === 2 * 21, JSON.stringify(u8.trips.bad));
+    check('pinned v8 vectors unchanged and verify with all fields', u8.v8.every(([same, idx, f], i) => same && idx === V8_VECTOR[i].index && f && f.startsWith('4242|2.1|31-12-2028')), JSON.stringify(u8.v8));
+    check('room for fields per setting as documented', JSON.stringify(u8.caps) === JSON.stringify({
+      'default': [261.5, 241.8, 1372.1, 1369.8], 'PBKDF2 x4 or scrypt': [256.8, 240.3, 1367.4, 1368.3], 'strong': [241.1, 241.8, 1345.1, 1369.8],
+      'seal 32': [272.8, 256.3, 1383.4, 1368.3], 'seal 64': [240.8, 224.3, 1351.4, 1368.3], 'index 4': [267.2, 250.6, 1377.8, 1370.6], 'index 8': [246.5, 229.9, 1357.1, 1365.9] }), JSON.stringify(u8.caps));
+    check('typo repair: 2 wrong characters in strong tokens, 1 in standard v8, found and confirmed', u8.repair.bad === 0, JSON.stringify(u8.repair));
+    check('stealth v4: verifies with its settings; a typo is repaired, except with a 32-bit seal', u8.stealth.every(x => x[3] && x[4]), JSON.stringify(u8.stealth));
+    check('stealth v4 with scrypt: wrong seed fails', u8.stealthWrongSeed === null);
+  }
 
   // ---------------- UI ----------------
   // The result panel as plain lines: status title and text, notes, "Field: value" rows, meta line.
@@ -416,6 +579,71 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   await p.click('#stealthBtn');
   tok = await forge();
   check('stealth off: standard v7 token again', /^[0-9A-F]{96}$/.test(tok) && v7Ok(tok) && (await meter()).startsWith('36.3 / 261.5'), tok);
+
+  // ---------------- advanced settings ----------------
+  {
+    const advSum = () => p.innerText('#advSum');
+    const opt = (box, label) => p.click(`#${box} [role=radio]:has-text("${label}")`);
+    const checked = box => p.$eval(`#${box} [aria-checked=true]`, b => b.firstChild.textContent);
+    const delta = (box, n) => p.$eval(`#${box} [role=radio]:nth-child(${n}) .delta`, d => d.textContent);
+    check('advanced settings collapsed by default, all defaults', await p.$eval('#advPanel', x => x.hidden) && await p.getAttribute('#advBtn', 'aria-expanded') === 'false' && (await advSum()) === '');
+    await p.click('#advBtn');
+    check('advanced panel opens with the defaults chosen', !(await p.$eval('#advPanel', x => x.hidden)) && await p.getAttribute('#advBtn', 'aria-expanded') === 'true' &&
+      [await checked('optKdf'), await checked('optEc'), await checked('optSeal'), await checked('optIdx')].join() === 'PBKDF2,Standard,48 bits,6 chars' && await p.$eval('#advReset', b => b.hidden));
+    check('each choice shows the room it gains or costs', [await delta('optSeal', 2), await delta('optSeal', 3), await delta('optEc', 2), await delta('optIdx', 2), await delta('optKdf', 3)].join() === '+11.3,−20.7,−20.4,+5.6,−4.7',
+      [await delta('optSeal', 2), await delta('optSeal', 3), await delta('optEc', 2), await delta('optIdx', 2), await delta('optKdf', 3)].join());
+    await opt('optSeal', '32 bits');
+    check('32-bit seal: more room, named in the summary, token out of date', (await meter()).startsWith('36.3 / 272.8') && (await advSum()).includes('32-bit seal') && await stale() && !(await p.$eval('#advReset', b => b.hidden)), await meter());
+    tok = await forge();
+    check('token with a changed setting: 96 hex, v8 checksum', /^[0-9A-F]{96}$/.test(tok) && v8Ok(tok) && !v7Ok(tok), tok);
+    check('write hint names the setting', (await p.innerText('#writeHint')).includes('Advanced: 32-bit seal'), await p.innerText('#writeHint'));
+    r = await verify(tok, SEED);
+    check('it verifies, names the setting and flags the short seal', ['Verified', 'Location: 1', '96 characters · MIFARE Classic sector · 32-bit seal', '32-bit seal: forging a token takes only'].every(x => r.includes(x)), oneLine(r));
+    {
+      const i = 40, wrong = tok[i] === '7' ? '8' : '7', typo = tok.slice(0, i) + wrong + tok.slice(i + 1);
+      r = await verify(typo, SEED);
+      check('v8 typo repaired with the seed', r.includes('Verified') && r.includes(`Typo fixed: character 41 should be ${tok[i]}, not ${wrong}`), oneLine(r));
+    }
+    await p.focus('#optSeal [aria-checked=true]'); await p.keyboard.press('ArrowRight');
+    check('arrow keys move through an option group', (await checked('optSeal')) === '64 bits' && await p.evaluate(() => document.activeElement.firstChild.textContent) === '64 bits');
+    await p.keyboard.press('ArrowLeft'); await p.keyboard.press('ArrowLeft');
+    check('... and wrap around', (await checked('optSeal')) === '48 bits');
+
+    await opt('optEc', 'Strong');
+    await opt('optIdx', '4 chars');
+    check('4-character index: input shortened and limited', await p.inputValue('#genKeyIdx') === 'A2B3' && await p.getAttribute('#genKeyIdx', 'maxlength') === '4');
+    await p.click('#randIdxBtn');
+    check('random index has 4 characters', /^[A-Z0-9]{4}$/.test(await p.inputValue('#genKeyIdx')), await p.inputValue('#genKeyIdx'));
+    await p.fill('#genKeyIdx', 'Q7ZK');
+    tok = await forge();
+    check('strong error correction: a valid BCH word', await p.evaluate(t => BCH.classic.valid(t), tok), tok);
+    {
+      const sw = (t, i) => t.slice(0, i) + (t[i] === '7' ? '8' : '7') + t.slice(i + 1);
+      const two = sw(sw(tok, 10), 70), want = `character 11 should be ${tok[10]}, not ${two[10]}, and character 71 should be ${tok[70]}, not ${two[70]}`;
+      r = await verify(two, '');
+      check('strong: two typos pointed out without the seed, with the key index', r.includes(want) && r.includes('(key index Q7ZK'), oneLine(r));
+      r = await verify(two, SEED);
+      check('strong: two typos repaired with the seed', r.includes('Verified') && r.includes(`Typos fixed: ${want}`) && r.includes('strong error correction · 4-character index'), oneLine(r));
+    }
+    await p.click('#stealthBtn');
+    check('stealth: error correction locked to Standard and left out of the summary', await p.$eval('#optEc [role=radio]:nth-child(2)', b => b.disabled) && (await checked('optEc')) === 'Standard' &&
+      !(await advSum()).includes('error correction') && (await advSum()).includes('4-character index'), await advSum());
+    const st = await forge();
+    r = await verify(st, SEED);
+    check('stealth with a 4-character index verifies and names it', ['Verified', 'Key index: Q7ZK', '96 characters · stealth · 4-character index'].every(x => r.includes(x)), oneLine(r));
+    await p.click('#stealthBtn');
+    check('stealth off: strong error correction back', (await checked('optEc')) === 'Strong' && (await advSum()).includes('strong error correction'));
+
+    await opt('optKdf', 'scrypt');
+    tok = await forge();
+    r = await verify(tok, SEED);
+    check('scrypt token verifies and names all settings', r.includes('Verified') && r.includes('96 characters · MIFARE Classic sector · scrypt · strong error correction · 4-character index'), oneLine(r));
+    await p.click('#advReset');
+    check('reset to defaults: empty summary, reset hidden, index back to 6 characters', (await advSum()) === '' && await p.$eval('#advReset', b => b.hidden) && await p.getAttribute('#genKeyIdx', 'maxlength') === '6');
+    await p.fill('#genKeyIdx', 'A2B3C4');
+    tok = await forge();
+    check('defaults give a v7 token again', v7Ok(tok) && (await meter()).startsWith('36.3 / 261.5'), tok);
+  }
 
   // custom menu
   await p.click('#addFieldBtn');
