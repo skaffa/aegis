@@ -414,6 +414,30 @@ const oneLine = s => s.replace(/\n/g, ' | ');
         st.seal === 1 ? okTypo === null : !!okTypo && okTypo.fix.pos === pos && fmt(okTypo) === want]);
     }
     res.stealthWrongSeed = await verifyStealth(hexToBytes(await buildStealthToken({ seed: 'trip seed', index: 'Q7ZK3W', timestamp: ts, entries, profile: PROFILES[0], settings: { kdf: 2, ec: 0, seal: 0, idx: 0 } })), 'trip seed!');
+    // The typo search works on bytes: a typo anywhere after the salt (seal or ciphertext, either
+    // nibble of a byte) is found, for stealth v3 and for v4, whose seal also covers the index
+    // length the plaintext gives (a typo can change it).
+    res.stealthTypos = { runs: 0, bad: [] };
+    for (const [pid, st] of [['classic', DEFAULT_SETTINGS], ['sticker', { kdf: 0, ec: 0, seal: 2, idx: 2 }], ['classic', { kdf: 0, ec: 0, seal: 0, idx: 1 }]]) {
+      const profile = PROFILES.find(x => x.id === pid), index = 'Q7ZK3W9P'.slice(0, INDEX_SIZES[st.idx]);
+      const tok = await buildStealthToken({ seed: 'trip seed', index, timestamp: ts, entries, profile, settings: st });
+      const places = []; for (let pos = 8; pos < tok.length; pos += 7) places.push(pos); places.push(tok.length - 1);
+      for (const pos of places) {
+        const r = await verifyStealth(hexToBytes(set(tok, pos, parseInt(tok[pos], 16) ^ (1 + pos % 15))), 'trip seed', { slow: false });
+        res.stealthTypos.runs++;
+        if (!r || r.fix?.pos !== pos || r.fix.to !== parseInt(tok[pos], 16) || r.index !== index || fmt(r) !== want) res.stealthTypos.bad.push([pid, JSON.stringify(st), pos]);
+      }
+    }
+    // bytesToBig and bigToBytes match their byte-by-byte definitions (low bytes kept, two's complement below zero)
+    const refToBytes = (v, n) => { const o = new Uint8Array(n); for (let i = n - 1; i >= 0; i--) { o[i] = Number(v & 0xFFn); v >>= 8n; } return o; };
+    const refToBig = b => Array.from(b).reduce((acc, x) => (acc << 8n) | BigInt(x), 0n);
+    res.conv = 0;
+    for (let t = 0; t < 2000; t++) {
+      const n = t % 230, b = crypto.getRandomValues(new Uint8Array(n));
+      if (bytesToBig(b) !== refToBig(b)) res.conv++;
+      const v = refToBig(crypto.getRandomValues(new Uint8Array(t % 240))) * (t % 3 ? 1n : -1n);
+      if (bytesToHex(bigToBytes(v, n)) !== bytesToHex(refToBytes(v, n))) res.conv++;
+    }
     // PBKDF2 gets the hash and rounds of each stretching (seen at the WebCrypto call)
     const seen = [], deriveBits = crypto.subtle.deriveBits.bind(crypto.subtle);
     crypto.subtle.deriveBits = (alg, key, len) => { if (alg.name === 'PBKDF2') seen.push(`${alg.hash}/${alg.iterations}`); return deriveBits(alg, key, len); };
@@ -461,6 +485,8 @@ const oneLine = s => s.replace(/\n/g, ' | ');
       'seal 32': [272.0, 256.2, 1382.6, 1368.2], 'seal 64': [240.0, 224.2, 1350.6, 1368.2], 'index 4': [266.4, 250.5, 1377.0, 1370.5], 'index 8': [245.7, 229.9, 1356.3, 1365.9] }), JSON.stringify(u8.caps));
     check('typo repair: 2 wrong characters in strong tokens, 1 in standard v8, found and confirmed', u8.repair.bad === 0, JSON.stringify(u8.repair));
     check('stealth v4: verifies with its settings; a typo is repaired, except with a 32-bit seal', u8.stealth.every(x => x[3] && x[4]), JSON.stringify(u8.stealth));
+    check('stealth typo search: a typo anywhere after the salt is repaired (v3; v4 with 48- and 64-bit seals, 4- and 8-character index)', u8.stealthTypos.runs >= 30 && !u8.stealthTypos.bad.length, JSON.stringify(u8.stealthTypos));
+    check('BigInt and byte conversions match their byte-by-byte definitions', u8.conv === 0, String(u8.conv));
     check('stealth v4 with scrypt: wrong seed fails', u8.stealthWrongSeed === null);
     check('PBKDF2 hash and rounds per stretching: SHA-256 or SHA-512, 600,000 or 2,400,000', u8.pbkdf2.join() === 'SHA-256/600000,SHA-256/2400000,SHA-512/600000,SHA-512/2400000', u8.pbkdf2.join());
     check('a slower-stretching stealth token that passes a standard check is made again; Decode then skips that stretching only for tokens that pass one',
@@ -744,6 +770,24 @@ const oneLine = s => s.replace(/\n/g, ' | ');
     JSON.stringify(['Internal ID', 'Version', 'Project Type', 'Location', 'Expiry Date', 'Name / Label', 'Amount', 'Flag 1', 'Number A']));
   check('text uppercased and filtered', (await inputOf('Name / Label').inputValue()) === 'JAN DE VRIES');
   check('amount dot becomes comma', (await inputOf('Amount').inputValue()) === '-12,5');
+  const nameIn = inputOf('Name / Label');
+  await nameIn.evaluate(e => e.setSelectionRange(4, 4)); await p.keyboard.type('x');
+  check('lowercase typed inside a text keeps the caret in place', (await nameIn.inputValue()) === 'JAN XDE VRIES' && (await nameIn.evaluate(e => e.selectionStart)) === 5, await nameIn.inputValue());
+  await p.keyboard.press('Backspace');
+  // Dates: the dashes go in by themselves while typing, editing inside keeps the parts, tidied on leaving
+  const exp = inputOf('Expiry Date'), expBits = () => p.locator('.field-row:has(label:has-text("Expiry Date")) .field-bits').innerText();
+  await exp.fill(''); await exp.pressSequentially('3112203');
+  check('date: dashes go in by themselves', (await exp.inputValue()) === '31-12-203' && (await expBits()) === '— bits', await exp.inputValue());
+  await exp.press('0');
+  check('date: a whole date shows its bits', (await exp.inputValue()) === '31-12-2030' && /^\d+ bits$/.test(await expBits()), await expBits());
+  await exp.fill(''); await exp.pressSequentially('1/2/2030');
+  check('date: a slash becomes a dash, one digit gets a zero', (await exp.inputValue()) === '01-02-2030', await exp.inputValue());
+  await exp.evaluate(e => e.setSelectionRange(3, 5)); await p.keyboard.type('1');
+  check('date: editing inside keeps the parts in place', (await exp.inputValue()) === '01-1-2030' && (await exp.evaluate(e => e.selectionStart)) === 4, await exp.inputValue());
+  await p.keyboard.press('Tab');
+  check('date: two digits again on leaving the field', (await exp.inputValue()) === '01-01-2030', await exp.inputValue());
+  await exp.fill('2030-12-31');
+  check('date: an ISO date is turned around', (await exp.inputValue()) === '31-12-2030', await exp.inputValue());
   tok = await forge();
   r = await verify(tok, SEED);
   check('all field types verify', ['Expiry Date: 31-12-2030', 'Amount: -12,50', 'Flag 1: Yes', 'Number A: -42', 'Name / Label: JAN DE VRIES', 'Internal ID: 101'].every(s => r.includes(s)), oneLine(r));

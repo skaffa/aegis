@@ -624,12 +624,18 @@ const DAY_MS = 86400000;
 
 /* ---------------- Byte / bit helpers ---------------- */
 
-const bytesToHex = b => Array.from(b, x => x.toString(16).padStart(2, '0')).join('').toUpperCase();
+const HEX_PAIRS = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'));
+const HEX_VALUES = new Uint8Array(128);
+for (let i = 0; i < 16; i++) HEX_VALUES[i.toString(16).charCodeAt(0)] = HEX_VALUES[i.toString(16).toUpperCase().charCodeAt(0)] = i;
+const hexOf = b => { let h = ''; for (let i = 0; i < b.length; i++) h += HEX_PAIRS[b[i]]; return h; };
+const bytesToHex = b => hexOf(b).toUpperCase();
 const hexToBytes = h => new Uint8Array(h.match(/.{2}/g).map(byte => parseInt(byte, 16)));
-const bytesToBig = b => Array.from(b).reduce((acc, x) => (acc << 8n) | BigInt(x), 0n);
+// BigInt to and from bytes through hex, in time linear in the length (shifting a BigInt byte by
+// byte copies it each time). bigToBytes keeps the low `length` bytes.
+const bytesToBig = b => b.length ? BigInt('0x' + hexOf(b)) : 0n;
 function bigToBytes(value, length) {
-    const out = new Uint8Array(length);
-    for (let i = length - 1; i >= 0; i--) { out[i] = Number(value & 0xFFn); value >>= 8n; }
+    const hex = BigInt.asUintN(length * 8, value).toString(16).padStart(length * 2, '0'), out = new Uint8Array(length);
+    for (let i = 0; i < length; i++) out[i] = HEX_VALUES[hex.charCodeAt(2 * i)] << 4 | HEX_VALUES[hex.charCodeAt(2 * i + 1)];
     return out;
 }
 function concatBytes(...parts) {
@@ -1011,6 +1017,29 @@ function formatDateDays(days) {
     return `${pad2(d.getUTCDate())}-${pad2(d.getUTCMonth() + 1)}-${d.getUTCFullYear()}`;
 }
 const DATE_MAX_TEXT = formatDateDays(65535);
+/* A date as it is typed. Typing at the end (or pasting): the dashes go in by themselves after
+ * the day and the month (31122027 becomes 31-12-2027), a day or month with a dash, dot, slash or
+ * space after it gets two digits (1-1-2027 becomes 01-01-2027), and the year stops at 4 digits.
+ * Editing inside the date only turns separators into dashes, so no digit moves to another part.
+ * A pasted ISO date (2027-12-31) is turned around. */
+function formatDateInput(v, atEnd = true) {
+    v = v.replace(/[./\s]/g, '-').replace(/[^\d-]/g, '');
+    const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(v);
+    if (iso) v = `${iso[3]}-${iso[2]}-${iso[1]}`;
+    if (!atEnd) return v;
+    const g = v.split('-');
+    if (g.length > 1 && !g[g.length - 1] && !g[g.length - 2]) g.pop();          // a dash after nothing
+    while (g.length < 3 && g[g.length - 1].length > 2) { const last = g.pop(); g.push(last.slice(0, 2), last.slice(2)); }
+    if (g.length > 3) g.splice(2, Infinity, g.slice(2).join(''));             // no dash inside the year
+    for (let i = 0; i < Math.min(2, g.length - 1); i++) if (g[i].length === 1) g[i] = '0' + g[i];
+    if (g.length === 3) g[2] = g[2].slice(0, 4);
+    return g.join('-');
+}
+// A whole date in two-digit form, once typing is done (31-1-2027 becomes 31-01-2027).
+function tidyDateInput(v) {
+    const m = /^(\d{1,2})-(\d{1,2})-(\d{4})$/.exec(v);
+    return m ? `${pad2(m[1])}-${pad2(m[2])}-${m[3]}` : v;
+}
 function formatAmount(cents) {
     const neg = cents < 0n;
     const abs = neg ? -cents : cents;
@@ -1060,7 +1089,7 @@ const TYPES = {
     },
     date: {
         hint: 'Date (dd-mm-jjjj)', placeholder: 'dd-mm-jjjj', inputMode: 'numeric', maxLength: 10,
-        filter: v => v.replace(/[^\d-]/g, ''),
+        filter: formatDateInput, tidy: tidyDateInput,
         parse(s) {
             const m = /^(\d{1,2})-(\d{1,2})-(\d{4})$/.exec(s);
             if (!m) return err('use dd-mm-jjjj');
@@ -1694,13 +1723,15 @@ const fixNote = f => (f.changes || [f]).map(c => `character ${c.pos + 1} should 
 const stealthMaster = (seed, salt, kdf) => stretchSeed(seed,
     concatBytes(ENCODER.encode(STEALTH.KDF_SALT_PREFIX + (kdf ? KDFS[kdf].label + '/' : '')), salt), KDFS[kdf]);
 const stealthKeysOf = async (hkdf, v) => ({ v, mac: await hmacSubKey(hkdf, `aegis/s${v}/mac`), enc: await hmacSubKey(hkdf, `aegis/s${v}/enc`) });
+// The seal covers this prefix (version, v4 settings, salt, length) followed by the plaintext.
+const stealthSealPrefix = (v, salt, length, s) => concatBytes(ENCODER.encode(`aegis/s${v}`),
+    v === 4 ? [s.kdf, sealBitsOf(s), INDEX_SIZES[s.idx]] : [], salt, [length >> 8, length & 0xFF]);
+const sealOfMessage = async (macKey, msg, sealBytes) => bytesToBig(new Uint8Array(await crypto.subtle.sign('HMAC', macKey, msg)).subarray(0, sealBytes));
 async function stealthSeal(keys, salt, length, plaintext, ptBits) {          // v1 to v3
-    const msg = concatBytes(ENCODER.encode(`aegis/s${keys.v}`), salt, [length >> 8, length & 0xFF], bigToBytes(plaintext, ptBits / 8));
-    return bytesToBig(new Uint8Array(await crypto.subtle.sign('HMAC', keys.mac, msg)).slice(0, STEALTH.SEAL_BYTES));
+    return sealOfMessage(keys.mac, concatBytes(stealthSealPrefix(keys.v, salt, length), bigToBytes(plaintext, ptBits / 8)), STEALTH.SEAL_BYTES);
 }
 async function stealthSealV4(keys, s, salt, length, plaintext, ptBits) {
-    const msg = concatBytes(ENCODER.encode('aegis/s4'), [s.kdf, sealBitsOf(s), INDEX_SIZES[s.idx]], salt, [length >> 8, length & 0xFF], bigToBytes(plaintext, ptBits / 8));
-    return bytesToBig(new Uint8Array(await crypto.subtle.sign('HMAC', keys.mac, msg)).slice(0, sealBitsOf(s) / 8));
+    return sealOfMessage(keys.mac, concatBytes(stealthSealPrefix(4, salt, length, s), bigToBytes(plaintext, ptBits / 8)), sealBitsOf(s) / 8);
 }
 const stealthLayout = length => {
     const ptBits = (length - STEALTH.SALT_BYTES - STEALTH.SEAL_BYTES) * 8;
@@ -1772,55 +1803,83 @@ async function verifyStealth(bytes, seed, { minSeal = DEFAULT_MIN_SEAL, slow = t
     if (length < STEALTH_MIN_BYTES || length > STEALTH_MAX_BYTES) return null;
     const salt = bytes.slice(0, STEALTH.SALT_BYTES), sealHex = STEALTH.SALT_BYTES * 2;
     const nibble = pos => (bytes[pos >> 1] >> (pos & 1 ? 0 : 4)) & 15;
-    // One way to read the token: seal size, encryption key, seal function and decoder.
-    const reading = async (sealBytes, enc, sealOf, decode) => {
+    // One way to read the token: seal size, keys, the seal's message prefix (for v4 it depends on
+    // the index length, which the plaintext holds: idxOf) and decoder.
+    const reading = async (sealBytes, keys, prefixOf, decode, idxOf = () => 0) => {
         const frame = STEALTH.SALT_BYTES + sealBytes, ptBits = (length - frame) * 8;
         const seal0 = bytesToBig(bytes.subarray(STEALTH.SALT_BYTES, frame)), ct = bytesToBig(bytes.subarray(frame));
-        const pt0 = ct ^ await bodyKeystream(enc, seal0, { bodyBits: ptBits });
+        const pt0 = ct ^ await bodyKeystream(keys.enc, seal0, { bodyBits: ptBits });
         const check = async (seal, pt, fix) => {
-            if (await sealOf(pt, ptBits) !== seal) return null;
+            const msg = concatBytes(prefixOf(idxOf(pt)), bigToBytes(pt, ptBits / 8));
+            if (await sealOfMessage(keys.mac, msg, sealBytes) !== seal) return null;
             const r = decode(pt);
             return r && { ...r, fix };
         };
-        return { sealBytes, frame, ptBits, seal0, ct, pt0, enc, check };
+        return { sealBytes, frame, ptBits, seal0, ct, pt0, keys, prefixOf, idxOf, decode, check };
     };
-    for (const kdf of slow ? STEALTH_KDF_ORDER : [0]) {
-        const hkdf = await stealthMaster(seed, salt, kdf);
-        const readings = [];
+    const readingsOf = async kdf => {
+        const hkdf = await stealthMaster(seed, salt, kdf), readings = [];
         if (kdf === 0) for (const ver of STEALTH.VERSIONS) {
-            const keys = await stealthKeysOf(hkdf, ver.v);
-            readings.push(await reading(STEALTH.SEAL_BYTES, keys.enc, (pt, ptBits) => stealthSeal(keys, salt, length, pt, ptBits),
-                pt => decodeStealthPlaintext(pt, stealthLayout(length), ver)));
+            const keys = await stealthKeysOf(hkdf, ver.v), prefix = stealthSealPrefix(ver.v, salt, length);
+            readings.push(await reading(STEALTH.SEAL_BYTES, keys, () => prefix, pt => decodeStealthPlaintext(pt, stealthLayout(length), ver)));
         }
         const keys4 = await stealthKeysOf(hkdf, 4);
         for (let seal = 0; seal < SEAL_SIZES.length; seal++) {
-            const settingsOf = pt => ({ kdf, ec: 0, seal, idx: Number(pt % 3n) });
-            readings.push(await reading(SEAL_SIZES[seal] / 8, keys4.enc, (pt, ptBits) => stealthSealV4(keys4, settingsOf(pt), salt, length, pt, ptBits),
-                pt => decodeStealthV4(pt, settingsOf(pt))));
+            const settingsOf = idx => ({ kdf, ec: 0, seal, idx }), idxOf = pt => Number(pt % 3n);
+            readings.push(await reading(SEAL_SIZES[seal] / 8, keys4, idx => stealthSealPrefix(4, salt, length, settingsOf(idx)),
+                pt => decodeStealthV4(pt, settingsOf(idxOf(pt))), idxOf));
         }
-        const allowed = readings.filter(x => x.sealBytes * 8 >= minSeal);
-        for (const rd of allowed) {
+        return readings;
+    };
+    const asGiven = async readings => {
+        for (const rd of readings) if (rd.sealBytes * 8 >= minSeal) {
             const exact = await rd.check(rd.seal0, rd.pt0, null);
             if (exact) return exact;
         }
-        for (const rd of readings.filter(x => !allowed.includes(x))) {
+        for (const rd of readings) if (rd.sealBytes * 8 < minSeal) {
             if (await rd.check(rd.seal0, rd.pt0, null)) return { tooShort: rd.sealBytes * 8 };
         }
-        // Candidate single-character fixes: [position, change]
-        for (const rd of allowed.filter(x => x.sealBytes >= 6)) {
-            const ctHex = rd.frame * 2, tries = [];
-            for (let pos = sealHex; pos < length * 2; pos++) for (let x = 1; x < 16; x++) tries.push([pos, x]);
-            for (let i = 0; i < tries.length; i += 128) {
-                const found = (await Promise.all(tries.slice(i, i + 128).map(async ([pos, x]) => {
-                    const fix = { pos, from: nibble(pos), to: nibble(pos) ^ x };
-                    if (pos >= ctHex) {                  // ciphertext: keystream unchanged
-                        return rd.check(rd.seal0, rd.pt0 ^ (BigInt(x) << BigInt(rd.ptBits - 4 * (pos - ctHex + 1))), fix);
-                    }
+        return null;
+    };
+    const searchable = readings => readings.filter(rd => rd.sealBytes >= 6 && rd.sealBytes * 8 >= minSeal);
+    // Every single-character change outside the salt. One in the ciphertext changes one nibble of
+    // the plaintext and nothing else, so it is checked by patching that nibble in the seal's
+    // message (and, for v4, the index length the plaintext gives modulo 3: a nibble's place value
+    // is 1 modulo 3). One in the seal changes the keystream, so the plaintext is made again.
+    const typos = async rd => {
+        const ctHex = rd.frame * 2, sealAt = bytes.subarray(STEALTH.SALT_BYTES, rd.frame);
+        const pt0Bytes = bigToBytes(rd.pt0, rd.ptBits / 8), idx0 = rd.idxOf(rd.pt0);
+        const msgs = [0, 1, 2].map(idx => concatBytes(rd.prefixOf(idx), pt0Bytes)), at = msgs[0].length - pt0Bytes.length;
+        const tries = [];
+        for (let pos = sealHex; pos < length * 2; pos++) for (let x = 1; x < 16; x++) tries.push([pos, x]);
+        for (let i = 0; i < tries.length; i += 128) {
+            const found = (await Promise.all(tries.slice(i, i + 128).map(async ([pos, x]) => {
+                const fix = { pos, from: nibble(pos), to: nibble(pos) ^ x };
+                if (pos < ctHex) {
                     const seal = rd.seal0 ^ (BigInt(x) << BigInt(rd.sealBytes * 8 - 4 * (pos - sealHex + 1)));
-                    return rd.check(seal, rd.ct ^ await bodyKeystream(rd.enc, seal, { bodyBits: rd.ptBits }), fix);
-                }))).find(Boolean);
-                if (found) return found;
-            }
+                    return rd.check(seal, rd.ct ^ await bodyKeystream(rd.keys.enc, seal, { bodyBits: rd.ptBits }), fix);
+                }
+                const j = (pos >> 1) - rd.frame, shift = pos & 1 ? 0 : 4, n = (pt0Bytes[j] >> shift) & 15;
+                const msg = msgs[((idx0 + (n ^ x) - n) % 3 + 3) % 3];
+                msg[at + j] ^= x << shift;
+                const signing = crypto.subtle.sign('HMAC', rd.keys.mac, msg);   // takes a copy of msg at once
+                msg[at + j] ^= x << shift;
+                const mac = new Uint8Array(await signing);
+                for (let k = 0; k < rd.sealBytes; k++) if (mac[k] !== sealAt[k]) return null;
+                const r = rd.decode(rd.pt0 ^ (BigInt(x) << BigInt(rd.ptBits - 4 * (pos - ctHex + 1))));
+                return r && { ...r, fix };
+            }))).find(Boolean);
+            if (found) return found;
+        }
+        return null;
+    };
+    for (const kdf of slow ? STEALTH_KDF_ORDER : [0]) {
+        const readings = await readingsOf(kdf);
+        const exact = await asGiven(readings);
+        if (exact) return exact;
+        for (const rd of searchable(readings)) {
+            const fixed = await typos(rd);
+            if (fixed) return fixed;
         }
     }
     return null;
@@ -2061,11 +2120,18 @@ function addFieldRow(field, value = '', focus = false) {
         input.inputMode = type.inputMode;
         name.htmlFor = id;
         input.addEventListener('input', () => {
-            const v = type.filter(input.value);
-            if (v !== input.value) input.value = v;
+            const caret = input.selectionStart, atEnd = caret === input.value.length;
+            const v = type.filter(input.value, atEnd);
+            if (v !== input.value) {
+                // Setting the value moves the caret to the end: put it back after the filtered text before it.
+                const pos = atEnd ? v.length : Math.min(v.length, type.filter(input.value.slice(0, caret), false).length);
+                input.value = v;
+                input.setSelectionRange(pos, pos);
+            }
             markField(input, false);
             updateMeter();
         });
+        if (type.tidy) input.addEventListener('change', () => { input.value = type.tidy(input.value); });
         valueEl = input;
     } else {
         valueEl = el('div', undefined, 'flag-value');
