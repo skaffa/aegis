@@ -21,7 +21,7 @@ The page opens in dark mode; the sun/moon button in the header switches to light
 If you change anything that affects the token after forging (seed, key index, card type, Stealth, a field or a value), the card dims, shows **Changed since forging** and the button becomes **Forge again**. Changing it back clears the warning.
 
 **Verify a token** (Decode)
-Paste the token (spaces and line breaks are ignored), enter the seed and press **Verify**. For standard tokens the detected key index appears as soon as the whole token is in, before the seed is entered, and a typo is caught by the checksum even without the seed (every single wrong character and every pair of them). Stealth tokens are recognised automatically, but only once the seed is entered.
+Paste the token (spaces and line breaks are ignored), enter the seed and press **Verify**. For standard tokens the detected key index appears as soon as the whole token is in, before the seed is entered, and a typo is caught by the checksum even without the seed (every single wrong character and every pair of them). If one character is wrong, Decode says which one and what it should be; with the seed it repairs it, as long as the seal confirms the fix, and tells you so you can correct your copy. Stealth tokens are recognised automatically, but only once the seed is entered.
 
 ## Card types
 
@@ -85,6 +85,8 @@ The whole token is one number. Its remainder after dividing by a fixed modulus *
 `N = ⌊Ymax / (36⁶ × 2^48)⌋`, where `Ymax = ⌊(2^(8·bytes) − 1 − r) / m⌋ + 1` is the number of values *Y* can take.
 
 **The checksum** catches typos without the seed. *m* is the smallest modulus for which every single wrong hex character, and every pair of wrong characters anywhere in the token, changes the remainder: a wrong character at position *i* (from the right) changes *X* by *e* × 16^*i* (*e* from −15 to 15), and no two positions can cancel out. Because *m* is above 4,095 and odd, any run of up to 3 wrong neighbouring characters is caught too. Other damage slips through 1 in *m* times (about 1 in 5,000 on MIFARE, 1 in 13,000 on a sticker). v6 used a CRC-16 (1 in 65,536) at 16 bits; this is 3.7 bits (MIFARE) and 2.3 bits (sticker) smaller and keeps the guarantee for 1 and 2 wrong characters. *r* is chosen so that blank or repeating data (any 1 to 3 characters repeated, such as an empty sector of `00` or `FF`), anything one character away from all 0 or all F, and every token made before v7 fail the check. `tools/choose-check.js` finds both numbers.
+
+**Typo repair.** Because every single wrong character gives a different remainder, one typo can be located without the seed. When a token fails every check, Decode tries the 15 other values at every position and keeps the changes that make it pass (3 ms on MIFARE, 35 ms on a sticker). With one typo in a v7 token exactly one change passes the v7 check. Without the seed the page shows it as "if only one character is wrong, character 41 should be 4, not 0", with the key index that fix gives. Two typos can look like one (28 % of the time on MIFARE, 42 % on a sticker), so the page repairs a token only when the seal confirms the fix with the seed, then reports it. v6 and v5 tokens are repaired the same way through their CRC-16.
 
 There is no format marker. v7, v6 and v5 are told apart by their checks: a v6 or v5 token passes the v7 check about 1 in 5,000 times (sticker: 13,000), a v7 token passes the v6 or v5 CRC about 1 in 33,000 times. A token that passes more than one check is tried as each, newest first, and the seal decides.
 
@@ -191,7 +193,7 @@ It uses 81.0 of the 261.5 bits. The card held a v5 token with the same fields be
 
 ## Tests
 
-`tests/e2e.js` runs the page in headless Chromium. It covers both card types, every field type at its limits, 2,000 random encode/decode round trips (checking that the body is exactly as big as the meter says and that a set that fits always fits), the field-set coding, the worst case (the costliest texts it can find, and the bound, must fit the sticker), fixed v7 test vectors, the letter model and the dictionary, the checksum's typo guarantee (every 1- and 2-character typo at both lengths, checked exhaustively) and its remainder, tampered and mistyped tokens, stealth tokens (including typo repair), fixed v6, v5 and stealth-v1 tokens, the legacy format, the custom menus, and the layout on phone and desktop widths.
+`tests/e2e.js` runs the page in headless Chromium. It covers both card types, every field type at its limits, 2,000 random encode/decode round trips (checking that the body is exactly as big as the meter says and that a set that fits always fits), the field-set coding, the worst case (the costliest texts it can find, and the bound, must fit the sticker), fixed v7 test vectors, the letter model and the dictionary, the checksum's typo guarantee (every 1- and 2-character typo at both lengths, checked exhaustively) and its remainder, typo repair (with and without the seed), tampered and mistyped tokens, stealth tokens (including typo repair), fixed v6, v5 and stealth-v1 tokens, the legacy format, the custom menus, and the layout on phone and desktop widths.
 
 ```bash
 npm install --no-save playwright && npx playwright install chromium

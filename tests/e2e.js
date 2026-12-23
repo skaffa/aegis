@@ -176,6 +176,16 @@ const oneLine = s => s.replace(/\n/g, ' | ');
     const small = all.filter(e => ['Internal ID', 'Version', 'Expiry Date', 'Name / Label', 'Flag 2', 'Number A'].includes(e.field.name));
     res.vectors = [await buildToken({ seed: 'fixture-seed-2026', index: 'FIX0K5', timestamp: ts, entries: small, profile: PROFILES[0] }),
                    await buildToken({ seed: 'fixture-seed-2026', index: 'FIX0K5', timestamp: ts, entries: all, profile: PROFILES[1] })];
+    // typo search: a single typo anywhere (every position on MIFARE, every 7th on the sticker) is found, as the only v7 fix
+    res.fixes = { runs: 0, bad: 0 };
+    for (const [tok, profile, step] of [[V7_VECTOR.classic, PROFILES[0], 1], [V7_VECTOR.sticker, PROFILES[1], 7]]) {
+      for (let pos = 0; pos < tok.length; pos += step) {
+        const from = parseInt(tok[pos], 16), to = (from + 1 + rnd(15)) % 16;
+        const v7 = (await findFixes(hexToBytes(tok.slice(0, pos) + to.toString(16).toUpperCase() + tok.slice(pos + 1)), profile)).filter(f => f.parsed.version === 7);
+        res.fixes.runs++;
+        if (v7.length !== 1 || v7[0].pos !== pos || v7[0].to !== from || v7[0].parsed.index !== 'FIX0K5') res.fixes.bad++;
+      }
+    }
     // the pinned v7 vectors and the v6 vectors verify, with all their fields
     res.v7 = [];
     for (const [hex, profile] of [[V7_VECTOR.classic, PROFILES[0]], [V7_VECTOR.sticker, PROFILES[1]]]) {
@@ -209,6 +219,7 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   check('v7 MIFARE vector unchanged', unit.vectors[0] === V7_VECTOR.classic, unit.vectors[0]);
   check('v7 sticker vector unchanged', unit.vectors[1] === V7_VECTOR.sticker, unit.vectors[1]);
   check('v7 vectors pass the v7 checksum', unit.vectors.every(v7Ok));
+  check('typo search finds every single typo as the only v7 fix (150 typos, MIFARE and sticker)', unit.fixes.runs === 150 && unit.fixes.bad === 0, JSON.stringify(unit.fixes));
   check('pinned v7 vectors verify with all fields', JSON.stringify(unit.v7) === JSON.stringify([['7', 'FIX0K5', '4242|2.1|31-12-2028|JAN DE VRIES|Yes|-7'],
     ['7', 'FIX0K5', '4242|2.1|31-12-2028|21-02-2107|JAN DE VRIES|-1.250,50|SPARE PARTS - BATCH 7/2026|Yes|-7']]), JSON.stringify(unit.v7));
   check('v6 vectors still verify with all fields', unit.v6.every(([v, f]) => v === '6' && f && f.includes('JAN DE VRIES') && f.includes('2.1')) && unit.v6[1][1].includes('SPARE PARTS - BATCH 7/2026'), JSON.stringify(unit.v6));
@@ -323,6 +334,13 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   check('stealth v1 MIFARE token still verifies', [...oldExpect, 'Key index: FIX0K5', '96 characters · stealth'].every(x => r.includes(x)), oneLine(r));
   r = await verify(OLD.s1sticker, OLD.seed);
   check('stealth v1 sticker token still verifies', [...oldExpect, 'Note: SPARE PARTS - BATCH 7/2026', 'Key index: FIX0K5'].every(x => r.includes(x)), oneLine(r));
+  {
+    const typo = (t, i) => t.slice(0, i) + (t[i] === '7' ? '8' : '7') + t.slice(i + 1);
+    r = await verify(typo(V6_VECTOR.classic, 94), OLD.seed);
+    check('v6 typo repaired (here in its CRC)', r.includes('Verified') && r.includes('Typo fixed: character 95') && r.includes('JAN DE VRIES'), oneLine(r));
+    r = await verify(typo(CARD_V5, 60), CARD.seed);
+    check('v5 typo repaired', r.includes('Verified') && r.includes('Typo fixed: character 61') && r.includes('TEST CARD'), oneLine(r));
+  }
   r = await verify(V6_VECTOR.classic, OLD.seed);
   check('v6 vector verifies with its fields', [...oldExpect, 'Version: 2.1', 'Number A: -7', '96 characters · MIFARE Classic sector'].every(x => r.includes(x)), oneLine(r));
 
@@ -427,6 +445,18 @@ const oneLine = s => s.replace(/\n/g, ' | ');
     check(`tamper bit ${bit} (checksum kept) rejected`, /Not verified/.test(r), r);
   }
   check('typo caught by the checksum', (await verify(tok.slice(0, 50) + (tok[50] === 'A' ? 'B' : 'A') + tok.slice(51), 'x')).includes('Checksum failed'));
+  {
+    const wrong = tok[50] === 'A' ? 'B' : 'A', typo = tok.slice(0, 50) + wrong + tok.slice(51);
+    r = await verify(typo, '');
+    check('without the seed the typo is pointed out, with the key index', r.includes(`character 51 should be ${tok[50]}, not ${wrong}`) && r.includes('key index A2B3C4') && r.includes('Enter the seed'), oneLine(r));
+    r = await verify(typo, SEED);
+    check('with the seed the typo is repaired and reported', r.includes('Verified') && r.includes(`Typo fixed: character 51 should be ${tok[50]}, not ${wrong}`) && r.includes('Name / Label: JAN DE VRIES'), oneLine(r));
+    const first = tok[0] === '3' ? '4' : '3';
+    r = await verify(first + tok.slice(1), SEED);
+    check('a typo in the key index part is repaired too', r.includes('Verified') && r.includes(`Typo fixed: character 1 should be ${tok[0]}`), oneLine(r));
+    r = await verify(typo, 'wrong seed');
+    check('a repair is never shown without a matching seal', /Not verified/.test(r) && r.includes('No single-character fix matches this seed'), oneLine(r));
+  }
   if (tok[30] !== tok[31]) check('adjacent swap caught by the checksum', (await verify(tok.slice(0, 30) + tok[31] + tok[30] + tok.slice(32), 'x')).includes('Checksum failed'));
   {
     const two = tok.slice(0, 10) + (tok[10] === '0' ? '1' : '0') + tok.slice(11, 80) + (tok[80] === 'F' ? 'E' : 'F') + tok.slice(81);
@@ -476,6 +506,8 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   check('maximal sticker token verifies', r.includes('Note: ' + W.note) && r.includes('Text B: ' + W.text) && r.includes('Number A: -2147483647') && r.includes('Amount: -21.474.836,47') && r.includes('374 characters · NFC sticker'), oneLine(r));
   for (const bit of [5, 400, 1000, 1400]) check(`sticker tamper bit ${bit} rejected`, /Not verified/.test(await verify(tamper7(tok, bit), SEED)));
   check('sticker typo caught by the checksum', (await verify(tok.slice(0, 200) + (tok[200] === 'A' ? 'B' : 'A') + tok.slice(201), 'x')).includes('Checksum failed'));
+  r = await verify(tok.slice(0, 300) + (tok[300] === 'A' ? 'B' : 'A') + tok.slice(301), SEED);
+  check('sticker typo repaired with the seed', r.includes('Verified') && r.includes('Typo fixed: character 301'), oneLine(r));
   await p.click('#cardType [role=radio]:has-text("MIFARE Classic")');
   check('back to classic shows overflow', await p.$eval('#meter', m => m.classList.contains('over')));
   await p.click('#genBtn');

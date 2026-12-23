@@ -369,7 +369,7 @@
             </dl>
             <h3>Security</h3>
             <dl>
-                <div><dt>Checksum</dt><dd>The whole token, read as one number, leaves a fixed remainder when divided by 5,071 (sticker: 13,305). Without the seed it catches every single wrong character and every pair, anywhere; other damage slips through about 1 in 5,000 (sticker: 1 in 13,000)</dd></div>
+                <div><dt>Checksum</dt><dd>The whole token, read as one number, leaves a fixed remainder when divided by 5,071 (sticker: 13,305). Without the seed it catches every single wrong character and every pair, anywhere, and points out a single wrong character; with the seed, Decode repairs it once the seal confirms the fix. Other damage slips through about 1 in 5,000 (sticker: 1 in 13,000)</dd></div>
                 <div><dt>48-bit HMAC seal</dt><dd>Proves the token was made with this seed and index and has not been changed</dd></div>
                 <div><dt>Encryption</dt><dd>The forge time and all fields are encrypted with a key derived from the seed</dd></div>
             </dl>
@@ -1300,11 +1300,33 @@ async function parseCandidates(bytes, profile) {
     }
     return out;
 }
-// The first candidate, with the others attached (tried too when the seal fails).
-async function parseToken(bytes, profile) {
-    const all = await parseCandidates(bytes, profile);
-    return all.length ? { ...all[0], others: all.slice(1) } : { crcOk: false };
+/* Typo repair for standard tokens. Every single wrong character gives a v7 token a
+ * different remainder, so one typo can be found without the seed: try the 15 other values
+ * at every position and keep the changes that make the token pass a check (v7, v6 or v5).
+ * With one typo in a v7 token exactly one change passes the v7 check. Two typos can look
+ * like one (MIFARE: 28% of the time, sticker: 42%), so a fix is only a suggestion until the
+ * seal confirms it with the seed. Returns [{ pos, from, to, parsed }], v7 first. */
+async function findFixes(bytes, profile) {
+    const { m, r } = V7.CHECK[profile.id];
+    const M = Number(m), R = Number(r), rest = Number(bytesToBig(bytes) % m);
+    const n = bytes.length, pre = profile.preCrcBytes;
+    const fixes = [];
+    for (let pos = n * 2 - 1, weight = 1; pos >= 0; pos--, weight = weight * 16 % M) {   // weight: 16^(place) mod m
+        const shift = pos & 1 ? 0 : 4, from = (bytes[pos >> 1] >> shift) & 15;
+        for (let to = 0; to < 16; to++) {
+            if (to === from) continue;
+            const b = bytes.slice();
+            b[pos >> 1] ^= (from ^ to) << shift;
+            if ((((rest + (to - from) * weight) % M) + M) % M !== R) {
+                const crc = calcCRC16(b.subarray(0, pre)), stored = (b[n - 2] << 8) | b[n - 1];
+                if (crc !== stored && (crc ^ V6.CRC_XOR) !== stored) continue;
+            }
+            for (const parsed of await parseCandidates(b, profile)) if (parsed.supported && parsed.index) fixes.push({ pos, from, to, parsed });
+        }
+    }
+    return fixes.sort((a, b) => b.parsed.version - a.parsed.version || a.pos - b.pos);
 }
+const fixNote = f => `character ${f.pos + 1} should be ${f.to.toString(16).toUpperCase()}, not ${f.from.toString(16).toUpperCase()}`;
 
 /* ---------------- Stealth tokens ---------------- */
 
@@ -1846,7 +1868,7 @@ async function verify() {
     // 1. Standard checks, which need no seed.
     const bytes = hexToBytes(hex);
     const profile = profileByHexLen(hex.length);
-    let std = null, stdError = '';
+    let std = null, stdError = '', fixes = [];
     if (hex.length === LEGACY_HEX) {
         if (parseInt(hex[0], 16) < 8) stdError = 'Unsupported token format.';
         else if (!legacyCrcOk(bytes)) stdError = 'Checksum failed: a character is mistyped or damaged.';
@@ -1854,7 +1876,10 @@ async function verify() {
     } else if (profile) {
         const all = await parseCandidates(bytes, profile);
         const usable = all.filter(c => c.supported && c.index);
-        if (!all.length) stdError = 'Checksum failed: a character is mistyped or damaged.';
+        if (!all.length) {
+            stdError = 'Checksum failed: a character is mistyped or damaged.';
+            fixes = await findFixes(bytes, profile);
+        }
         else if (usable.length) std = { usable };
         else if (!all[0].supported) stdError = `Unsupported token format (v${all[0].marker}).`;
         else stdError = 'The key index in this token is invalid.';
@@ -1867,7 +1892,10 @@ async function verify() {
 
     if (!seed) {
         if (std) return showMessage(out, 'Enter the seed to check the seal.', 'info', 'Seed needed');
-        return showMessage(out, stdError + (maybeStealth ? ' A stealth token can only be checked with the seed: enter it to try.' : ''));
+        const spots = new Set(fixes.map(f => f.pos * 16 + f.to));
+        const hint = spots.size === 1 ? ` If only one character is wrong, ${fixNote(fixes[0])} (key index ${fixes[0].parsed.index}). Enter the seed to confirm and repair it.`
+            : spots.size ? ' Enter the seed to try to repair it.' : '';
+        return showMessage(out, stdError + hint + (maybeStealth ? ' A stealth token can only be checked with the seed: enter it to try.' : ''));
     }
 
     await withBusy($('verBtn'), 'Verifying…', async () => {
@@ -1885,18 +1913,26 @@ async function verify() {
                     return renderVerified(out, fieldRows, result.timestamp, false, `${profile.hexLen} characters · ${profile.name}`);
                 }
             }
+            for (const f of fixes) {                       // one wrong character, confirmed by the seal
+                const result = await verifyToken(f.parsed, seed);
+                if (!result) continue;
+                const fieldRows = result.fields.map(({ field, value }) => [field.name, TYPES[field.type].format(value)]);
+                $('detIdxText').textContent = f.parsed.index;
+                return renderVerified(out, fieldRows, result.timestamp, false, `${profile.hexLen} characters · ${profile.name}`, `Typo fixed: ${fixNote(f)}. Correct your copy.`);
+            }
             // A stealth token can pass a standard check by chance (MIFARE: 1 in about 5,000), so try stealth after a failed standard check too.
             const st = maybeStealth ? await verifyStealth(bytes, seed) : null;
             if (st) {
                 const fieldRows = st.fields.map(({ field, value }) => [field.name, TYPES[field.type].format(value)]);
                 fieldRows.push(['Key index', st.index]);
                 $('detIdxText').textContent = st.index;
-                const note = st.fix ? `Typo fixed: character ${st.fix.pos + 1} should be ${st.fix.to.toString(16).toUpperCase()}, not ${st.fix.from.toString(16).toUpperCase()}. Correct your copy.` : '';
+                const note = st.fix ? `Typo fixed: ${fixNote(st.fix)}. Correct your copy.` : '';
                 return renderVerified(out, fieldRows, st.timestamp, false, `${hex.length} characters · stealth`, note);
             }
             const noDict = DICT ? '' : ' This browser could not load the text dictionary, so v7 and stealth v3 tokens cannot be checked here.';
             if (std) return showMessage(out, 'Wrong seed, or the token was changed.' + noDict);
-            showMessage(out, stdError + (maybeStealth ? ' As a stealth token: wrong seed, or more than one typo.' : '') + noDict);
+            const fixTried = fixes.length ? ' No single-character fix matches this seed.' : '';
+            showMessage(out, stdError + fixTried + (maybeStealth ? ' As a stealth token: wrong seed, or more than one typo.' : '') + noDict);
         } catch (e) {
             console.error(e);
             showMessage(out, 'The token could not be decrypted.', 'bad', 'Something went wrong');
