@@ -21,7 +21,7 @@ The page opens in dark mode; the sun/moon button in the header switches to light
 If you change anything that affects the token after forging (seed, key index, card type, Stealth, a field or a value), the card dims, shows **Changed since forging** and the button becomes **Forge again**. Changing it back clears the warning.
 
 **Verify a token** (Decode)
-Paste the token (spaces and line breaks are ignored), enter the seed and press **Verify**. For standard tokens the detected key index appears as soon as the whole token is in, before the seed is entered, and a typo is caught by the checksum even without the seed. Stealth tokens are recognised automatically, but only once the seed is entered.
+Paste the token (spaces and line breaks are ignored), enter the seed and press **Verify**. For standard tokens the detected key index appears as soon as the whole token is in, before the seed is entered, and a typo is caught by the checksum even without the seed (every single wrong character and every pair of them). Stealth tokens are recognised automatically, but only once the seed is entered.
 
 ## Card types
 
@@ -30,7 +30,7 @@ Paste the token (spaces and line breaks are ignored), enter the seed and press *
 | MIFARE Classic sector | 96 hex chars = 48 bytes | Raw bytes in the 3 data blocks of one sector |
 | NFC sticker (NTAG215) | 374 hex chars = 187 bytes | An NDEF Text record containing the hex |
 
-The verifier accepts both lengths. A 96-character token also fits as a Text record on any NTAG213/215/216 sticker (106 bytes as NDEF), so one size can serve both card types. The 374-character size is large enough for *every* possible combination of fields (at most 1,362.6 of its 1,365.8 bits); as a Text record it takes 389 of the sticker's 496 bytes.
+The verifier accepts both lengths. A 96-character token also fits as a Text record on any NTAG213/215/216 sticker (106 bytes as NDEF), so one size can serve both card types. The 374-character size is large enough for *every* possible combination of fields: the costliest one needs at most 1,364.5 of its 1,372.1 bits (stealth: 1,369.8). As a Text record it takes 389 of the sticker's 496 bytes.
 
 ## Writing to cards with a phone
 
@@ -69,34 +69,40 @@ The first line loads the key into the reader, the second logs in to sector 15 wi
 - Uppercase hex fits a QR code's compact alphanumeric mode. A 96-character token needs about QR version 5 at medium error correction (37×37 modules); a 374-character token needs about version 12 (65×65). Put the bare string in the QR, without spaces.
 - For printed text, use the page's layout: groups of 4, 6 groups per line, so a 96-character token is 4 lines. The page shows sticker-size tokens 12 groups per line (8 lines) to save space.
 
-## Token format (v6)
+## Token format (v7)
 
-Since v6 the whole token is a few large numbers packed into each other rather than a row of fixed-width parts, so no part wastes the unused end of its bits. The bytes before the checksum are one integer:
+The whole token is one number. Its remainder after dividing by a fixed modulus *m* is the checksum, and the quotient holds a few large numbers packed into each other, so no part wastes the unused end of its bits:
 
-`T = (masked index × N + ciphertext) × 2^48 + seal`, with `N = ⌊2^(8·(bytes−2) − 48) / 36^6⌋`
+`X = m × Y + r`, with `Y = (masked index × N + ciphertext) × 2^48 + seal`, `X < 2^(8·bytes)`
 
 | Size | Part | Notes |
 |---|---|---|
+| log2 *m* bits | Checksum | `X mod m = r`. MIFARE: *m* = 5,071 (12.31 bits), *r* = 18; sticker: *m* = 13,305 (13.70 bits), *r* = 25 |
 | 31.02 bits | Key index | 6 chars of A–Z/0–9 (36⁶ values), plus a public mask derived from the seal, modulo 36⁶. Readable without the seed, but looks different in every token |
-| log2 N bits | Encrypted body | `(body + keystream) mod N`; the body holds forge time, field count, field set and values (below) |
-| 48 bits | Seal | HMAC-SHA256 over `aegis/v6`, token length, index and body, cut to 48 bits |
-| 16 bits | CRC-16 | CRC-16/CCITT-FALSE over everything before it, **XOR `0014`**; catches typos without the seed |
+| log2 N bits | Encrypted body | `(body + keystream) mod N`; the body holds the field set, the values and the forge time (below) |
+| 48 bits | Seal | HMAC-SHA256 over `aegis/v7`, token length, index and body, cut to 48 bits |
 
-There is no format marker any more (v5 spent 4 bits on one). The checksum's constant tells the versions apart: a v5 token ends in the plain CRC-16, a v6 token in the CRC-16 XOR `0014`. That constant was chosen so that no single mistyped character and no swapped pair of neighbouring characters can turn a token of one version into a valid token of the other, at either length.
+`N = ⌊Ymax / (36⁶ × 2^48)⌋`, where `Ymax = ⌊(2^(8·bytes) − 1 − r) / m⌋ + 1` is the number of values *Y* can take.
 
-**Room for fields:** 253.8 bits on a MIFARE sector (v5: 248) and 1,365.8 on a sticker (v5: 1,360).
-**Keys:** PBKDF2-SHA256 (600,000 rounds) of the seed, with `aegis-crypto-forge/v6/` + key index as salt, split with HKDF (`aegis/v6/mac`, `aegis/v6/enc`).
+**The checksum** catches typos without the seed. *m* is the smallest modulus for which every single wrong hex character, and every pair of wrong characters anywhere in the token, changes the remainder: a wrong character at position *i* (from the right) changes *X* by *e* × 16^*i* (*e* from −15 to 15), and no two positions can cancel out. Because *m* is above 4,095 and odd, any run of up to 3 wrong neighbouring characters is caught too. Other damage slips through 1 in *m* times (about 1 in 5,000 on MIFARE, 1 in 13,000 on a sticker). v6 used a CRC-16 (1 in 65,536) at 16 bits; this is 3.7 bits (MIFARE) and 2.3 bits (sticker) smaller and keeps the guarantee for 1 and 2 wrong characters. *r* is chosen so that blank or repeating data (any 1 to 3 characters repeated, such as an empty sector of `00` or `FF`), anything one character away from all 0 or all F, and every token made before v7 fail the check. `tools/choose-check.js` finds both numbers.
+
+There is no format marker. v7, v6 and v5 are told apart by their checks: a v6 or v5 token passes the v7 check about 1 in 5,000 times (sticker: 13,000), a v7 token passes the v6 or v5 CRC about 1 in 33,000 times. A token that passes more than one check is tried as each, newest first, and the seal decides.
+
+**Room for fields:** 261.5 bits on a MIFARE sector and 1,372.1 on a sticker. The v7 meter counts everything except the forge time, field set included; v6 showed 253.8 and 1,365.8 but kept the 4-bit field count outside (v5: 248 and 1,360).
+**Keys:** PBKDF2-SHA256 (600,000 rounds) of the seed, with `aegis-crypto-forge/v7/` + key index as salt, split with HKDF (`aegis/v7/mac`, `aegis/v7/enc`). The index mask uses `aegis/v7/index`.
 **Encryption:** the keystream is HMAC-SHA256(encryption key, seal ‖ counter), 128 bits longer than N, so the ciphertext is uniform over 0…N−1. The seal doubles as the per-token randomizer, so identical data forged in the same second gives an identical token.
 
 ### The body: entropy coding
 
-The body is one integer built with **rANS** (asymmetric numeral systems) on JavaScript BigInts, without the usual fixed-precision renormalisation. Each value costs its exact information content: a choice out of *R* equally likely options costs log2 *R* bits (a key-index digit 5.17, a field set of 4 out of 23 13.11), and a symbol with probability *p* costs −log2 *p*. Nothing is rounded up per value; the whole body loses a few millionths of a bit. The page's meter shows these exact figures with one decimal.
+The body is one integer built with **rANS** (asymmetric numeral systems) on JavaScript BigInts, without the usual fixed-precision renormalisation. Each value costs its exact information content: a choice out of *R* equally likely options costs log2 *R* bits (a key-index digit 5.17), and a symbol with probability *p* costs −log2 *p*. Nothing is rounded up per value; the whole body loses a few millionths of a bit. The page's meter shows these figures with one decimal. All probabilities are whole numbers (BigInt arithmetic, no floating point), so every browser codes identically.
 
-Reading order: field count (16 options), field set, the values in code order, and last the forge time (seconds from 01-01-2025 to 01-01-2100, 31.14 bits). The forge time is at the bottom because encoding starts from it. A large starting value avoids rANS's start-up cost. The page checks fit as if forged at the very last second of that range, so a field set that fits now fits at any moment.
+Reading order: the field set, the values in code order, and last the forge time (seconds from 01-01-2025 to 01-01-2100, 31.14 bits). The forge time is at the bottom because encoding starts from it. A large starting value avoids rANS's start-up cost. The page checks fit as if forged at the very last second of that range, so a field set that fits now fits at any moment.
 
 ### Fields
 
-A token holds up to 15 of the 23 fields below. **Which** fields are present is the position of that combination among all combinations of *n* out of 23 (the combinatorial number system): log2 C(23, *n*) bits, at most 20.4. The values follow in code order, so a token always shows its fields in this order, whatever order they were added in.
+A token holds up to 15 of the 23 fields below. The values follow in code order, so a token always shows its fields in this order, whatever order they were added in.
+
+**Which** fields are present is coded as 23 yes/no answers, one per field in code order. The odds of each answer mix two models, each weighted by how well it predicted the answers so far: the v6 coding (every count from 0 to 15 equally likely, then every set of that size) and a model in which each field is present on its own with a fixed chance (60 % for the four starting fields, 30 % for Name / Label, 10–20 % for the other named fields, 5 % for the generic ones). The four starting fields cost 6.9 bits (v6: 17.1); no set costs more than 1 bit above v6, at most 25.4 bits. After 15 fields every further answer is "no" and costs nothing.
 
 | Code | Field | Type | | Code | Field | Type |
 |---|---|---|---|---|---|---|
@@ -119,37 +125,48 @@ A token holds up to 15 of the 23 fields below. **Which** fields are present is t
 | Whole number (+/-) | Zigzag (0, −1, 1, −2, …) then Number | ±2,147,483,647 | 6–34 bits |
 | Amount | Cents, zigzag, then Number; shown Dutch style (`-1.234,50`) | ±21.474.836,47 | 6–34 bits |
 | Date | *Near* (probability 15/16) + day out of 4,096 relative to the forge day (256 days before to 3,839 after, about 10.5 years), or *far* (1/16) + day out of 65,536 since 01-01-2025 | 01-01-2025 – 07-06-2204 | 12.1 bits, otherwise 20 |
-| Text | Mode, length (1–31), then the characters. Four modes are flat alphabets: digits (` 0–9 . - /`, 3.81 bits a character), hex (`0–9 A–F`, 4), letters (` A–Z`, 4.75), everything (` A–Z 0–9 . - /`, 5.32). The fifth, *model*, predicts each character from the one or two before it with Dutch and English letter statistics. The cheapest mode is used. Modes cost 2 bits (digits), 1.4 (model) or 3 (others), and the length 4.95 bits | up to 31 chars | about 3–3.5 bits a character for names and words; at most 172.9 bits |
+| Text | Character by character, then an end mark (left out at 31 characters). Each character's odds mix several models, each weighted by how well it predicted the text so far (below) | 1–31 chars | ordinary words about 2.7–3.5 bits a character; at most 172.5 bits |
 | Flag | Nothing: being present means "yes" | – | 0 bits |
 
-Example costs (v5 in brackets): `101` → 10 bits (10), `1.0` → 18.4 (19), `JAN DE VRIES` → 43.6 (65), `SPARE PARTS - BATCH 7/2026` → 96.7 (146), `AB-2026-0042` → 71.8 (71). The page's four default fields use 53.5 of 253.8 bits (v5: 55 of 248). After them, about 50 characters of ordinary words still fit on a MIFARE sector (v5: 36).
+**Text models.** The mix differs per field: a version is mostly digits and dots, a note mostly words.
+- *Words:* the letter model below, mixed within each word with a dictionary of the 10,000 most common Dutch and the 10,000 most common English words (17,717 different words). Inside a word the dictionary predicts the letters that continue a known word and the end of the word; a word it doesn't know falls back on the letter model.
+- *Codes:* letters, digits and separators by the kind of the previous character. Versions have their own table (a leading V or R, small numbers, dots between them).
+- *Flat:* the four alphabets of v6: digits (` 0–9 . - /`), hex (`0–9 A–F`), letters (` A–Z`), everything (` A–Z 0–9 . - /`). They keep at least 3/256 of the weight, which caps every text at log2(256/3) + log2(39) + 30 × log2(41) ≈ 172.43 bits (v6: 172.9).
 
-**The letter model** is a table of 4-bit levels in `index.html` (`TEXT_MODEL_B64`, 13.7 KB): 40 × 40 entries for "next character given the previous one", and 27 × 26 rows for "next letter or space given the two before", for letters after a space or a letter. `tools/build-text-model.js` builds it from the word counts of [FrequencyWords](https://github.com/hermitdave/FrequencyWords) (OpenSubtitles 2018, Dutch and English, content CC BY-SA 4.0). Each word is weighted by the square root of its count. The table is part of the format: a different table decodes text differently, so it would need a new format version.
+A text never starts or ends with a space and is never empty, so those cost nothing.
 
-**Adding fields** or changing an encoding needs a new format: add fields only at the **end** of `FIELDS` in `index.html`, and give the new format its own checksum constant (one that keeps the typo guarantee against all earlier versions). The page refuses to load if the catalogue size and `V6.CATALOGUE` disagree.
+Example costs (v6 in brackets): `101` → 10 bits (10), `1.0` → 7.3 (18.4), `AMSTERDAM` → 17.1 (40.0), `JAN DE VRIES` → 43.4 (43.6), `AB-2026-0042` → 55.4 (60.1), `SPARE PARTS - BATCH 7/2026` → 88.3 (96.7). On two sets of realistic field values (names, labels, notes, places, serials, versions) text costs 19 % less than in v6 on the set used for tuning, and 18.5 % less on a second set written beforehand and not used for tuning. The page's four default fields use 36.3 of 261.5 bits (v6: 53.5 of 253.8). After them, about 75 characters of ordinary words still fit on a MIFARE sector (v6: about 50).
+
+**The letter model** is a table of 4-bit levels in `index.html` (`TEXT_MODEL_B64`, 13.7 KB): 40 × 40 entries for "next character given the previous one", and 27 × 26 rows for "next letter or space given the two before", for letters after a space or a letter. `tools/build-text-model.js` builds it from the word counts of [FrequencyWords](https://github.com/hermitdave/FrequencyWords) (OpenSubtitles 2018, Dutch and English, content CC BY-SA 4.0). Each word is weighted by the square root of its count.
+
+**The dictionary** (`TEXT_DICT_B64`, 55 KB) comes from the same word counts: the 10,000 most common words of each language, folded to A–Z, each weighted by the average of its square-root share in the two languages and stored as one of 16 levels. `tools/build-dictionary.js` builds it (sorted and front-coded, compressed with raw deflate); the page unpacks it with the browser's own `DecompressionStream`, no library. The page shows its fields once the dictionary is unpacked, which takes a few milliseconds.
+
+Both tables are part of the format: a different table decodes text differently, so it would need a new format version.
+
+**Adding fields** or changing an encoding needs a new format: add fields only at the **end** of `FIELDS` in `index.html`, give each a chance in `SET_CHANCE`, and give the new format its own check that is tried before the older ones. The page refuses to load if the catalogue size, `V6.CATALOGUE` and `SET_CHANCE` disagree.
 
 ## Stealth tokens
 
-A standard token can be recognised without the seed: it ends in a valid checksum and carries a readable key index. A random string of the right length passes about once in 65,000 tries, so a tool can spot Aegis tokens with near certainty. A **stealth** token has none of these: every byte is either random or derived from the seed, so without the seed it cannot be told apart from random data, even by someone who has this page's source.
+A standard token can be recognised without the seed: it passes the checksum and carries a readable key index. A random string of the right length passes about once in 5,000 tries (sticker: 13,000), so a tool can spot Aegis tokens with high confidence. A **stealth** token has none of these: every byte is either random or derived from the seed, so without the seed it cannot be told apart from random data, even by someone who has this page's source.
 
 | Bits | Part | Notes |
 |---|---|---|
 | 32 | Salt | Random. Used as the PBKDF2 salt, so every token has its own keys and seed guesses cannot be tested against many tokens at once |
-| 48 | Seal | HMAC-SHA256(MAC key, `aegis/s2` ‖ salt ‖ length (2 bytes) ‖ plaintext), cut to 48 bits |
+| 48 | Seal | HMAC-SHA256(MAC key, `aegis/s3` ‖ salt ‖ length (2 bytes) ‖ plaintext), cut to 48 bits |
 | rest | Ciphertext | Plaintext XOR HMAC-SHA256(encryption key, seal ‖ counter) |
 
-The plaintext (stealth v2) is one integer from the same entropy coder as a standard body, with the key index (36⁶ options) read first; leading zero bytes fill the length. Keys: PBKDF2-SHA256 (600,000 rounds) of the seed with `aegis-crypto-forge/stealth/` + salt as salt, split with HKDF (`aegis/s2/mac`, `aegis/s2/enc`). Stealth v1 tokens (plaintext packed in fixed bit widths, labels `aegis/s1/…`) still verify.
+The plaintext (stealth v3) is one integer from the same entropy coder as a v7 body, with the key index (36⁶ options) read first; leading zero bytes fill the length. Keys: PBKDF2-SHA256 (600,000 rounds) of the seed with `aegis-crypto-forge/stealth/` + salt as salt, split with HKDF (`aegis/s3/mac`, `aegis/s3/enc`). Stealth v2 tokens (the same with the v6 body, labels `aegis/s2/…`) and v1 tokens (plaintext packed in fixed bit widths, labels `aegis/s1/…`) still verify.
 
-- **Size:** a MIFARE stealth token is always 96 characters (a full sector) with 237.8 bits for fields, 16 fewer than standard (the salt costs 32 bits, the missing checksum gives 16 back). A sticker stealth token is as long as its data needs plus 0–16 random bytes (at least 38 characters), so its length is no fingerprint; it holds up to 1,365.8 bits of fields, so every field combination still fits.
+- **Size:** a MIFARE stealth token is always 96 characters (a full sector) with 241.8 bits for fields, 19.7 fewer than standard (the salt costs 32 bits, the missing checksum gives 12.3 back). A sticker stealth token is as long as its data needs plus 0–16 random bytes (at least 38 characters), so its length is no fingerprint; it holds up to 1,369.8 bits of fields, so every field combination still fits.
 - **Decoding:** there is no switch. Decode first runs the standard checks. If they fail, or the standard seal does not match, it tries the token as a stealth token with the entered seed.
-- **Typos:** without the seed, a stealth token cannot be checked at all. With the seed, if the token fails, the page tries every single-character change outside the first 8 characters (the salt) and reports the fix, for example "character 41 should be 3, not 5". With both stealth versions tried, that is at most 2,642 seal checks for a MIFARE token; it raises the chance of a forgery passing from 1 in 2.8 × 10¹⁴ to about 1 in 10¹¹ (sticker-size tokens about 1 in 2 × 10¹⁰).
+- **Typos:** without the seed, a stealth token cannot be checked at all. With the seed, if the token fails, the page tries every single-character change outside the first 8 characters (the salt) and reports the fix, for example "character 41 should be 3, not 5". With all three stealth versions tried, that is at most 3,963 seal checks for a MIFARE token; it raises the chance of a forgery passing from 1 in 2.8 × 10¹⁴ to about 1 in 7 × 10¹⁰ (sticker-size tokens about 1 in 1.6 × 10¹⁰).
 - **Key index:** only shown after a successful verify.
 - **What it cannot hide:** that something is stored. Random bytes in a sector, or a hex string on a sticker or in a QR code, look like encrypted data from any system, just not from this one.
-- **Versions:** no version number is stored. Each stealth format has its own HKDF labels (`aegis/s1/…`, `aegis/s2/…`) and an entry in `STEALTH.VERSIONS`; the decoder tries each version, which costs no extra key stretching.
+- **Versions:** no version number is stored. Each stealth format has its own HKDF labels (`aegis/s1/…` to `aegis/s3/…`) and an entry in `STEALTH.VERSIONS`; the decoder tries each version, which costs no extra key stretching.
 
 ## Older tokens
 
-v5 tokens (standard, starting with `5`) and stealth v1 tokens can still be **verified**; new tokens are always v6 and stealth v2. Nothing needs reissuing: v5 has the same seal, key stretching and encryption strength, only less room.
+v6 and v5 tokens (standard; v5 starts with `5`) and stealth v1 and v2 tokens can still be **verified**; new tokens are always v7 and stealth v3. Nothing needs reissuing: the older formats have the same seal, key stretching and encryption strength, only less room.
 
 v4 tokens (the previous 96/392-character format) are refused as unsupported; only test tokens were ever made in it.
 
@@ -172,7 +189,7 @@ Test token (v5, still verifies; MIFARE size; Internal ID 101, Version 1.0, Proje
 
 ## Tests
 
-`tests/e2e.js` runs the page in headless Chromium. It covers both card types, every field type at its limits, 4,000 random encode/decode round trips (checking that the body is exactly as big as the meter says and that a set that fits always fits), fixed v6 test vectors and the letter-model table, the checksum constant's typo guarantee, tampered and mistyped tokens, stealth tokens (including typo repair), fixed v5 and stealth-v1 tokens, the legacy format, the custom menus, and the layout on phone and desktop widths.
+`tests/e2e.js` runs the page in headless Chromium. It covers both card types, every field type at its limits, 2,000 random encode/decode round trips (checking that the body is exactly as big as the meter says and that a set that fits always fits), the field-set coding, the worst case (the costliest texts it can find, and the bound, must fit the sticker), fixed v7 test vectors, the letter model and the dictionary, the checksum's typo guarantee (every 1- and 2-character typo at both lengths, checked exhaustively) and its remainder, tampered and mistyped tokens, stealth tokens (including typo repair), fixed v6, v5 and stealth-v1 tokens, the legacy format, the custom menus, and the layout on phone and desktop widths.
 
 ```bash
 npm install --no-save playwright && npx playwright install chromium

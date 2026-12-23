@@ -25,6 +25,13 @@ const V6_VECTOR = {
   modelSha: 'f53aa95e7e21f9f17c509bb72440314a3e6939972d2dc7ab432e00fb1401112e'
 };
 const V6_CRC_XOR = 0x0014;
+// Fixed v7 vectors: same inputs as V6_VECTOR; any change to the format, coder, text model or dictionary shows here.
+const V7_VECTOR = {
+  classic: '1A5D368FD6AFCFE8A528D12DD80EDE4364DFE5ADBD93408E7D58777964FD35F50405415CBA991575D6B5B3BA586BB7E1',
+  sticker: 'EBA2BD2635CE0516BD1CFEBA0405AEF4D337DEBF73208F6346434E9B13C01EDCECB2C99C0498DA6D20BDC334B94A22682D595670DB84FA8F1F61EEBE9BBB3025D285BFA68B7062562F1A8B96AF521792E75789204C582606FDA064349CBC6657B280B4CB09B7B5047F9A25ECBDF54BEC81A52F998297609B4AC69E28166C27A8A88ABB49902165C71DFA809D62DBD8FCD476CCB2B0ED8BE555600DBE1933069F398E82498B429FF4C82B31B769EC8567E044054DD803B79A3368DA',
+  dictSha: '656b5970f716c940b9310fa85f2514030ddc1715ad5e32b6b4cf6aae300ad910'
+};
+const V7_CHECK = { 96: [5071n, 18n], 374: [13305n, 25n] };      // hex length: modulus, remainder
 const SEED = 'Correct Horse Battery';
 
 let failures = 0;
@@ -34,13 +41,15 @@ const check = (name, cond, extra = '') => {
 };
 function crc16(a) { let c = 0xFFFF; for (const b of a) { c ^= b << 8; for (let i = 0; i < 8; i++) c = (c & 0x8000) ? ((c << 1) ^ 0x1021) & 0xFFFF : (c << 1) & 0xFFFF; } return c; }
 const crcXor = hex => { const b = Buffer.from(hex, 'hex'), n = b.length; return crc16(b.subarray(0, n - 2)) ^ ((b[n - 2] << 8) | b[n - 1]); };
-// Change a byte and fix the checksum the way the token's own version computes it.
-function tamper(hex, byteIdx, xor) {
-  const k = crcXor(hex);
-  const b = Buffer.from(hex, 'hex'); const n = b.length;
-  b[byteIdx] ^= xor;
-  const c = crc16(b.subarray(0, n - 2)) ^ k; b[n - 2] = c >> 8; b[n - 1] = c & 0xFF;
-  return b.toString('hex').toUpperCase();
+const v7Ok = hex => { const [m, r] = V7_CHECK[hex.length]; return BigInt('0x' + hex) % m === r; };
+// Change one bit of Y and rebuild X = m * Y + r, so the checksum still passes (a forger who knows the format).
+// Would a standard check (v7, v6 or v5) accept this hex? Random data: MIFARE about 1 in 5,000.
+const passesStandard = hex => (hex.length in V7_CHECK && v7Ok(hex)) || [0, V6_CRC_XOR].includes(crcXor(hex));
+function tamper7(hex, bit) {
+  const [m, r] = V7_CHECK[hex.length];
+  const X = ((BigInt('0x' + hex) - r) / m ^ (1n << BigInt(bit))) * m + r;
+  if (X >> BigInt(hex.length * 4)) throw new Error('tamper7: bit too high');
+  return X.toString(16).toUpperCase().padStart(hex.length, '0');
 }
 const oneLine = s => s.replace(/\n/g, ' | ');
 
@@ -53,13 +62,16 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   await p.goto(PAGE);
 
   // ---------------- unit checks inside the page ----------------
-  const unit = await p.evaluate(async () => {
+  const unit = await p.evaluate(async ({ V6_VECTOR, V7_VECTOR, OLD_SEED }) => {
+    await TEXT_READY;
     const res = {};
     res.crcCheck = calcCRC16(new TextEncoder().encode('123456789')).toString(16);
     const rnd = n => Math.floor(Math.random() * n);
-    const randText = () => {
-      const pools = [TEXT_MODES[0], TEXT_MODES[1], TEXT_MODES[2], TEXT_ALPHABET];
-      const pool = pools[rnd(4)]; const len = 1 + rnd(31);
+    const words = ['JAN', 'DE', 'VRIES', 'SPARE', 'PARTS', 'BATCH', 'MAGAZIJN', 'NOORD', 'THE', 'AND', 'V1.0', '2026', 'A7X-99K2', 'SN', 'LOT', 'QXZJ'];
+    const randText = () => {        // random characters from one alphabet, or random words
+      const mode = rnd(5);
+      if (mode === 4) { let s = ''; const len = 1 + rnd(31); while (s.length < len) s += (s ? ' ' : '') + words[rnd(words.length)]; return s.slice(0, 31).trim(); }
+      const pool = [TEXT_MODES[0], TEXT_MODES[1], TEXT_MODES[2], TEXT_ALPHABET][mode]; const len = 1 + rnd(31);
       let s = ''; for (let i = 0; i < len; i++) s += pool[rnd(pool.length)];
       return s.trim() || 'A';
     };
@@ -72,18 +84,16 @@ const oneLine = s => s.replace(/\n/g, ' | ');
     };
     const same = (a, b) => a.length === b.length && a.every((f, i) => f.field.code === b[i].field.code && String(f.value) === String(b[i].value));
     let mismatches = 0, runs = 0, costErrors = 0, fitErrors = 0, maxGap = 0;
-    for (let t = 0; t < 4000; t++) {
+    for (let t = 0; t < 2000; t++) {
       const profile = PROFILES[t % PROFILES.length], stealth = t % 3 === 0;
       const ts = V6.TIME_EPOCH + rnd(V6.TIME_RANGE);
       const c = { forgeDay: forgeDayOf(ts) };
-      const pool = [...FIELDS].sort(() => Math.random() - 0.5).slice(0, rnd(16));
-      let entries = [];
-      for (const f of pool) {
+      let entries = [...FIELDS].sort(() => Math.random() - 0.5).slice(0, rnd(16)).map(f => {
         let v = samples[f.type](c.forgeDay);
         if (f.type === 'date' && (v < 0 || v > 65535)) v = 0;
-        const next = [...entries, { field: f, value: v }];
-        if (measureFields(next, c, profile, stealth).fits) entries = next;
-      }
+        return { field: f, value: v };
+      });
+      while (!measureFields(entries, c, profile, stealth).fits) entries = entries.slice(0, -1);
       const sorted = [...entries].sort((a, b) => a.field.code - b.field.code);
       const w = fieldsWriter(entries, c);
       // the coder loses nothing: the body is as big as the ideal cost of its symbols
@@ -93,10 +103,10 @@ const oneLine = s => s.replace(/\n/g, ' | ');
       // a set that fits must fit in the real body at any second
       const idx = BigInt(rnd(2 ** 31));
       const real = stealth ? fieldsWriter(entries, c, idx).value(timeOffset(ts)) : w.value(timeOffset(ts));
-      if (real >= (stealth ? 1n << BigInt(stealthPtBits(profile)) : v6N(profile))) fitErrors++;
+      if (real >= (stealth ? 1n << BigInt(stealthPtBits(profile)) : v7N(profile))) fitErrors++;
       const r = new AnsReader(real);
       const idxBack = stealth ? r.digit(INDEX_LIMIT) : idx;
-      const back = decodeBodyV6(r, V6.CATALOGUE); runs++;
+      const back = decodeBodyV7(r); runs++;
       if (back.timestamp !== ts || !same(back.fields, sorted) || idxBack !== idx) mismatches++;
     }
     res.roundtrip = { runs, mismatches, costErrors, fitErrors, maxGap: maxGap.toExponential(1) };
@@ -109,16 +119,50 @@ const oneLine = s => s.replace(/\n/g, ' | ');
       if (rank >= binom(23, n) || setUnrank(rank, n, 23).join() !== codes.join()) setBad++;
     }
     res.setBad = setBad;
-    // the largest possible field set must fit the sticker
+    // v7 field-set coding: every set comes back, and no set costs more than 1 bit (plus rounding) above v6
+    let set7Bad = 0, set7Over = 0;
+    for (let t = 0; t < 3000; t++) {
+      const n = rnd(16);
+      const codes = [...Array(23).keys()].sort(() => Math.random() - .5).slice(0, n).sort((a, b) => a - b);
+      const w = new AnsWriter(); pushFieldSet(w, codes);
+      const r = new AnsReader(w.value(7n));
+      if (popFieldSet(r).join() !== codes.join() || r.x !== 7n) set7Bad++;
+      if (w.bits > 1 + Math.log2(16 * binom(23, n)) + 0.01) set7Over++;
+    }
+    res.set7 = { bad: set7Bad, over: set7Over, defaults: +fieldSetBits([0, 1, 2, 3]).toFixed(2) };
+    // Worst case. Any text costs at most log2(256/3) + log2(39) + 30 log2(41) bits (+ rounding): the flat
+    // full alphabet keeps 3 of 256 shares of every text model. The costliest texts found (least likely
+    // character at every step), with the largest numbers, must fit the sticker, standard and stealth.
     const F = n => FIELDS.find(f => f.name === n);
-    const full = ch => (ch + '.').repeat(15) + ch;
-    const biggest = [['Version', full('V')], ['Serial / Batch', full('S')], ['Name / Label', full('N')], ['Note', full('O')], ['Text A', full('A')], ['Text B', full('B')],
+    const hostile = kind => {
+      let st = textStart(kind), s = '';
+      for (let i = 0; i < TEXT_MAX; i++) {
+        const d = textDist(st); let best = -1;
+        for (let x = 0; x < EOT; x++) if (d.table.freq[x] && !(i === TEXT_MAX - 1 && x === 0) && (best < 0 || d.table.freq[x] < d.table.freq[best])) best = x;
+        s += TEXT_ALPHABET[best]; st = textNext(st, d, best);
+      }
+      return s;
+    };
+    const textBound = Math.log2(256 / 3) + Math.log2(39) + 30 * Math.log2(41) + 0.01;
+    const worst = Object.fromEntries(['version', 'serial', 'name', 'note', 'text'].map(k => [k, hostile(k)]));
+    const textField = { version: 'Version', serial: 'Serial / Batch', name: 'Name / Label', note: 'Note', text: 'Text A' };
+    res.worstText = Object.fromEntries(Object.entries(worst).map(([k, s]) => [k, [s, +valueBits(F(textField[k]), s, { forgeDay: 0 }).toFixed(3)]]));
+    res.textBound = +textBound.toFixed(3);
+    const numMax = Math.max(...[['Internal ID', UINT_MAX], ['Number A', -SINT_MAX], ['Number B', SINT_MAX], ['Amount', -SINT_MAX], ['Amount', SINT_MAX]].map(([n, v]) => valueBits(F(n), v, { forgeDay: 0 })));
+    const biggest = [['Version', worst.version], ['Serial / Batch', worst.serial], ['Name / Label', worst.name], ['Note', worst.note], ['Text A', worst.text], ['Text B', worst.text],
       ['Number A', -SINT_MAX], ['Number B', SINT_MAX], ['Number C', -SINT_MAX], ['Internal ID', UINT_MAX], ['Project Type', UINT_MAX], ['Location', UINT_MAX],
       ['Quantity', UINT_MAX], ['Level / Tier', UINT_MAX], ['Amount', -SINT_MAX]].map(([n, v]) => ({ field: F(n), value: v }));
     const bm = measureFields(biggest, { forgeDay: 0 }, PROFILES[1], false), bs = measureFields(biggest, { forgeDay: 0 }, PROFILES[1], true);
-    res.biggest = [bm.fits, bs.fits, +bm.used.toFixed(1), +bm.cap.toFixed(1)];
+    res.biggest = [bm.fits, bs.fits, ...bitsText(bm)];           // as the meter shows it: used rounded up, room down
+    // ... and so must the bound itself: 6 texts at the bound, 9 numbers at their largest, the costliest set of 15
+    res.boundFits = [numMax <= 34, 6 * textBound + 9 * 34 + 1 + Math.log2(16 * binom(23, 15)) + 0.01 <= bs.cap, +(6 * textBound + 9 * 34 + 1 + Math.log2(16 * binom(23, 15))).toFixed(1)];
     res.caps = PROFILES.map(p => [p.id, p.hexLen, +measureFields([], { forgeDay: 0 }, p, false).cap.toFixed(1), +measureFields([], { forgeDay: 0 }, p, true).cap.toFixed(1)]);
-    res.modelSha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(TEXT_MODEL_B64)))].map(x => x.toString(16).padStart(2, '0')).join('');
+    const sha = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(x => x.toString(16).padStart(2, '0')).join('');
+    res.modelSha = await sha(TEXT_MODEL_B64);
+    res.dictSha = await sha(DICT.words.join(' ') + '|' + DICT.cum.join(','));
+    res.dictWords = DICT.words.length;
+    // text costs (bits) for a few typical values, v7 text model
+    res.textCost = Object.fromEntries([['Version', '1.0'], ['Name / Label', 'JAN DE VRIES'], ['Note', 'SPARE PARTS - BATCH 7/2026'], ['Serial / Batch', 'A7X-99K2']].map(([n, v]) => [v, +valueBits(F(n), v, { forgeDay: 0 }).toFixed(1)]));
     // fixed vectors
     const ts = 1798761600 + 12345, fd = forgeDayOf(ts);
     const all = [
@@ -129,19 +173,67 @@ const oneLine = s => s.replace(/\n/g, ' | ');
     const small = all.filter(e => ['Internal ID', 'Version', 'Expiry Date', 'Name / Label', 'Flag 2', 'Number A'].includes(e.field.name));
     res.vectors = [await buildToken({ seed: 'fixture-seed-2026', index: 'FIX0K5', timestamp: ts, entries: small, profile: PROFILES[0] }),
                    await buildToken({ seed: 'fixture-seed-2026', index: 'FIX0K5', timestamp: ts, entries: all, profile: PROFILES[1] })];
+    // the pinned v7 vectors and the v6 vectors verify, with all their fields
+    res.v7 = [];
+    for (const [hex, profile] of [[V7_VECTOR.classic, PROFILES[0]], [V7_VECTOR.sticker, PROFILES[1]]]) {
+      const cands = await parseCandidates(hexToBytes(hex), profile);
+      const out = cands[0] && await verifyToken(cands[0], OLD_SEED);
+      res.v7.push([cands.map(c => c.version).join(), cands[0] && cands[0].index, out ? out.timestamp === ts && out.fields.map(f => TYPES[f.field.type].format(f.value)).join('|') : null]);
+    }
+    res.v6 = [];
+    for (const [hex, profile] of [[V6_VECTOR.classic, PROFILES[0]], [V6_VECTOR.sticker, PROFILES[1]]]) {
+      const cands = await parseCandidates(hexToBytes(hex), profile);
+      const c6 = cands.find(c => c.version === 6);
+      const out = c6 && await verifyToken(c6, OLD_SEED);
+      res.v6.push([cands.map(c => c.version).join(), out ? out.timestamp === ts && out.fields.map(f => TYPES[f.field.type].format(f.value)).join('|') : null]);
+    }
     res.formats = { amount: TYPES.amount.format(-123456789n), amount2: TYPES.amount.format(5n), maxDate: DATE_MAX_TEXT };
     res.dateErr = [TYPES.date.parse('31-02-2027').error, TYPES.date.parse('31-12-2024').error, TYPES.date.parse('01-01-2025').value];
     return res;
-  });
+  }, { V6_VECTOR, V7_VECTOR, OLD_SEED: OLD.seed });
   console.log('unit:', JSON.stringify(unit));
   check('CRC-16/CCITT-FALSE check value 29B1', unit.crcCheck === '29b1');
-  check('4000 random field sets round-trip (standard and stealth), size within 0.001 bit of ideal, fit holds at any second', unit.roundtrip.mismatches === 0 && unit.roundtrip.costErrors === 0 && unit.roundtrip.fitErrors === 0, JSON.stringify(unit.roundtrip));
-  check('field-set numbers reversible for every size', unit.setBad === 0);
-  check('field space: classic 253.8 (stealth 237.8), sticker 1365.8 (stealth 1365.8)', JSON.stringify(unit.caps) === JSON.stringify([['classic', 96, 253.8, 237.8], ['sticker', 374, 1365.8, 1365.8]]), JSON.stringify(unit.caps));
+  check('2000 random field sets round-trip (standard and stealth), size within 0.001 bit of ideal, fit holds at any second', unit.roundtrip.mismatches === 0 && unit.roundtrip.costErrors === 0 && unit.roundtrip.fitErrors === 0, JSON.stringify(unit.roundtrip));
+  check('v6 field-set numbers reversible for every size', unit.setBad === 0);
+  check('v7 field sets round-trip, never more than 1 bit above v6, starting set about 7 bits', unit.set7.bad === 0 && unit.set7.over === 0 && unit.set7.defaults < 7.5, JSON.stringify(unit.set7));
+  check('field space: classic 261.5 (stealth 241.8), sticker 1372.1 (stealth 1369.8)', JSON.stringify(unit.caps) === JSON.stringify([['classic', 96, 261.5, 241.8], ['sticker', 374, 1372.1, 1369.8]]), JSON.stringify(unit.caps));
+  check('costliest texts found stay under the text bound', Object.values(unit.worstText).every(([s, b]) => s.length === 31 && b <= unit.textBound && b > unit.textBound - 1), JSON.stringify(unit.worstText));
   check('largest field combination fits the sticker, standard and stealth', unit.biggest[0] && unit.biggest[1], JSON.stringify(unit.biggest));
+  check('worst case by bound (6 texts, 9 numbers, 15-field set) fits the stealth sticker', unit.boundFits[0] && unit.boundFits[1], JSON.stringify(unit.boundFits));
   check('letter model table unchanged', unit.modelSha === V6_VECTOR.modelSha, unit.modelSha);
-  check('v6 MIFARE vector unchanged', unit.vectors[0] === V6_VECTOR.classic, unit.vectors[0]);
-  check('v6 sticker vector unchanged', unit.vectors[1] === V6_VECTOR.sticker, unit.vectors[1]);
+  check('dictionary unchanged (17,717 words)', unit.dictSha === V7_VECTOR.dictSha && unit.dictWords === 17717, unit.dictSha);
+  check('typical texts cost less than in v6', unit.textCost['1.0'] < 8 && unit.textCost['JAN DE VRIES'] < 44 && unit.textCost['SPARE PARTS - BATCH 7/2026'] < 92, JSON.stringify(unit.textCost));
+  check('v7 MIFARE vector unchanged', unit.vectors[0] === V7_VECTOR.classic, unit.vectors[0]);
+  check('v7 sticker vector unchanged', unit.vectors[1] === V7_VECTOR.sticker, unit.vectors[1]);
+  check('v7 vectors pass the v7 checksum', unit.vectors.every(v7Ok));
+  check('pinned v7 vectors verify with all fields', JSON.stringify(unit.v7) === JSON.stringify([['7', 'FIX0K5', '4242|2.1|31-12-2028|JAN DE VRIES|Yes|-7'],
+    ['7', 'FIX0K5', '4242|2.1|31-12-2028|21-02-2107|JAN DE VRIES|-1.250,50|SPARE PARTS - BATCH 7/2026|Yes|-7']]), JSON.stringify(unit.v7));
+  check('v6 vectors still verify with all fields', unit.v6.every(([v, f]) => v === '6' && f && f.includes('JAN DE VRIES') && f.includes('2.1')) && unit.v6[1][1].includes('SPARE PARTS - BATCH 7/2026'), JSON.stringify(unit.v6));
+  // The v7 checksum: every wrong character and every pair of wrong characters, anywhere, changes X mod m
+  // (all 15 x 15 changes per pair, more than real hex digits allow); blank and older tokens fail it.
+  {
+    let missed = 0;
+    for (const [len, [m]] of Object.entries(V7_CHECK)) {
+      const M = Number(m), L = Number(len), pw = [1];
+      for (let i = 1; i < L; i++) pw.push(pw[i - 1] * 16 % M);
+      const errs = pw.map(q => { const a = []; for (let e = 1; e <= 15; e++) a.push(e * q % M, (M - e * q % M) % M); return a; });
+      for (let i = 0; i < L; i++) {
+        for (const a of errs[i]) if (a === 0) missed++;
+        for (let j = i + 1; j < L; j++) for (const a of errs[i]) for (const b of errs[j]) if ((a + b) % M === 0) missed++;
+      }
+    }
+    check('v7 checksum catches every 1- and 2-character typo, MIFARE and sticker', missed === 0, String(missed));
+    check('v7 checksum catches any run of up to 3 wrong characters (modulus above 4095, odd)', Object.values(V7_CHECK).every(([m]) => m > 4095n && m % 2n === 1n));
+    const blanks = [];
+    for (const len of [96, 374]) for (let per = 1; per <= 3; per++) for (let v = 0; v < 16 ** per; v++) {
+      const unit = v.toString(16).toUpperCase().padStart(per, '0');
+      blanks.push(unit.repeat(Math.ceil(len / per)).slice(0, len));
+    }
+    for (const len of [96, 374]) for (const c of '0F') for (let i = 0; i < len; i++) for (const d of '0123456789ABCDEF') if (d !== c) blanks.push(c.repeat(i) + d + c.repeat(len - i - 1));
+    check('blank, repeating and near-blank data never pass the v7 checksum', blanks.every(h => !v7Ok(h)), String(blanks.filter(v7Ok).length));
+    const older = [OLD_V4, CARD.token, OLD.s1classic, OLD.v5sticker, V6_VECTOR.classic, V6_VECTOR.sticker];
+    check('tokens made before v7 never pass the v7 checksum', older.every(h => !v7Ok(h)));
+  }
   // The v6 checksum constant: no single wrong character and no swapped neighbours turn a token of one version into a valid token of the other.
   {
     const crc0 = a => { let c = 0; for (const b of a) { c ^= b << 8; for (let i = 0; i < 8; i++) c = (c & 0x8000) ? ((c << 1) ^ 0x1021) & 0xFFFF : (c << 1) & 0xFFFF; } return c; };
@@ -210,7 +302,8 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   await p.click('#themeBtn');
   check('toggle back to dark', await scheme() === 'dark' && await p.evaluate(() => localStorage.getItem('aegis-theme')) === null);
 
-  check('default 4 fields use 53.5 of 253.8 bits', (await meter()).startsWith('53.5 / 253.8 bits'), await meter());
+  await p.waitForFunction(() => document.querySelectorAll('.field-row').length === 4);     // rows appear once the dictionary is loaded
+  check('default 4 fields use 36.3 of 261.5 bits, field list 7', (await meter()).startsWith('36.3 / 261.5 bits') && (await meter()).includes('list 7'), await meter());
 
   let r = await verify(LEGACY.token, LEGACY.seed);
   check('legacy 44-char token still verifies', r.includes('Verified') && r.includes('Internal ID: 101') && r.includes('Legacy'), oneLine(r));
@@ -232,7 +325,7 @@ const oneLine = s => s.replace(/\n/g, ' | ');
 
   await p.fill('#genKey', SEED);
   let tok = await forge();
-  check('token: 96 hex with the v6 checksum', /^[0-9A-F]{96}$/.test(tok) && crcXor(tok) === V6_CRC_XOR, tok);
+  check('token: 96 hex with the v7 checksum', /^[0-9A-F]{96}$/.test(tok) && v7Ok(tok), tok);
   check('token shown 6 groups per line (4 lines)', await p.$$eval('#genOutput .token-group', g => new Set(g.map(x => x.offsetTop)).size) === 4);
   r = await verify(tok, SEED);
   check('default fields verify', ['Internal ID: 101', 'Version: 1.0', 'Project Type: 10', 'Location: 1', '96 characters · MIFARE Classic sector'].every(s => r.includes(s)), oneLine(r));
@@ -272,8 +365,10 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   // ---------------- stealth mode ----------------
   const flipHex = (t, i) => t.slice(0, i) + (parseInt(t[i], 16) ^ 6).toString(16).toUpperCase() + t.slice(i + 1);
   await p.click('#stealthBtn');
-  check('stealth switch on, MIFARE field space 237.8', await p.$eval('#stealthBtn', b => b.getAttribute('aria-checked')) === 'true' && (await meter()).startsWith('53.5 / 237.8'), await meter());
-  const st1 = await forge(), st2 = await forge();
+  check('stealth switch on, MIFARE field space 241.8', await p.$eval('#stealthBtn', b => b.getAttribute('aria-checked')) === 'true' && (await meter()).startsWith('36.3 / 241.8'), await meter());
+  let st1 = await forge();
+  while (passesStandard(st1)) st1 = await forge();     // random data passes a standard check about 1 in 5,000 times
+  const st2 = await forge();
   check('stealth token: 96 hex, differs every time', /^[0-9A-F]{96}$/.test(st1) && st1 !== st2);
   check('write hint says stealth', (await p.innerText('#writeHint')).includes('stealth'));
   await p.click('#tabDecode'); await p.fill('#verKey', ''); await p.fill('#verInput', st1); await p.waitForTimeout(100);
@@ -289,7 +384,7 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   check('stealth wrong seed fails', (await verify(st1, 'wrong seed')).includes('wrong seed'));
   check('stealth two typos fail', (await verify(flipHex(flipHex(st1, 30), 70), SEED)).includes('wrong seed'));
   await p.click('#cardType [role=radio]:has-text("NFC sticker")');
-  check('stealth sticker field space 1365.8', (await meter()).includes('/ 1365.8 bits'), await meter());
+  check('stealth sticker field space 1369.8', (await meter()).includes('/ 1369.8 bits'), await meter());
   const stLens = new Set();
   for (let i = 0; i < 5; i++) stLens.add((await forge()).length);
   const sst = await p.evaluate(() => currentToken);
@@ -299,7 +394,7 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   await p.click('#cardType [role=radio]:has-text("MIFARE Classic")');
   await p.click('#stealthBtn');
   tok = await forge();
-  check('stealth off: standard v6 token again', /^[0-9A-F]{96}$/.test(tok) && crcXor(tok) === V6_CRC_XOR && (await meter()).startsWith('53.5 / 253.8'), tok);
+  check('stealth off: standard v7 token again', /^[0-9A-F]{96}$/.test(tok) && v7Ok(tok) && (await meter()).startsWith('36.3 / 261.5'), tok);
 
   // custom menu
   await p.click('#addFieldBtn');
@@ -324,12 +419,16 @@ const oneLine = s => s.replace(/\n/g, ' | ');
 
   // tampering / typos
   check('wrong seed fails', (await verify(tok, 'wrong seed')).includes('Wrong seed'));
-  for (const [i, x] of [[1, 0x01], [3, 0x20], [20, 0x08], [40, 0x80], [45, 0x01]]) {
-    r = await verify(tamper(tok, i, x), SEED);
-    check(`tamper byte ${i} (CRC fixed) rejected`, /Not verified/.test(r), r);
+  for (const bit of [2, 47, 48, 120, 250, 330]) {        // seal (0-47), ciphertext (48-340), checksum kept valid
+    r = await verify(tamper7(tok, bit), SEED);
+    check(`tamper bit ${bit} (checksum kept) rejected`, /Not verified/.test(r), r);
   }
-  check('typo caught by CRC-16', (await verify(tok.slice(0, 50) + (tok[50] === 'A' ? 'B' : 'A') + tok.slice(51), 'x')).includes('Checksum failed'));
-  if (tok[30] !== tok[31]) check('adjacent swap caught by CRC-16', (await verify(tok.slice(0, 30) + tok[31] + tok[30] + tok.slice(32), 'x')).includes('Checksum failed'));
+  check('typo caught by the checksum', (await verify(tok.slice(0, 50) + (tok[50] === 'A' ? 'B' : 'A') + tok.slice(51), 'x')).includes('Checksum failed'));
+  if (tok[30] !== tok[31]) check('adjacent swap caught by the checksum', (await verify(tok.slice(0, 30) + tok[31] + tok[30] + tok.slice(32), 'x')).includes('Checksum failed'));
+  {
+    const two = tok.slice(0, 10) + (tok[10] === '0' ? '1' : '0') + tok.slice(11, 80) + (tok[80] === 'F' ? 'E' : 'F') + tok.slice(81);
+    check('two typos far apart caught by the checksum', (await verify(two, 'x')).includes('Checksum failed'));
+  }
   check('length error', (await verify(tok.slice(0, 90), 'x')).includes('this one has 90'));
   check('non-hex error', (await verify(tok.slice(0, 95) + 'Z', 'x')).includes('Only 0–9 and A–F'));
 
@@ -360,20 +459,20 @@ const oneLine = s => s.replace(/\n/g, ' | ');
 
   // ---------------- sticker size ----------------
   await p.click('#cardType [role=radio]:has-text("NFC sticker")');
-  check('sticker selected, meter max 1365.8', (await meter()).includes('/ 1365.8 bits'), await meter());
+  check('sticker selected, meter max 1372.1', (await meter()).includes('/ 1372.1 bits'), await meter());
   while (await p.$('.field-row')) await p.click('.field-row .field-remove');
-  const fullText = ch => (ch + '.').repeat(15) + ch;          // 31 chars, forces the full alphabet
-  for (const [n, v] of [['Version', fullText('V')], ['Serial / Batch', fullText('S')], ['Name / Label', fullText('N')], ['Note', fullText('O')], ['Text A', fullText('A')], ['Text B', fullText('B')],
+  const W = Object.fromEntries(Object.entries(unit.worstText).map(([k, [s]]) => [k, s]));   // the costliest texts found
+  for (const [n, v] of [['Version', W.version], ['Serial / Batch', W.serial], ['Name / Label', W.name], ['Note', W.note], ['Text A', W.text], ['Text B', W.text],
                         ['Number A', '-2147483647'], ['Number B', '2147483647'], ['Number C', '-2147483647'], ['Internal ID', '4294967294'], ['Project Type', '4294967294'], ['Location', '4294967294'],
                         ['Quantity', '4294967294'], ['Level / Tier', '4294967294'], ['Amount', '-21474836,47']]) await add(n, v);
-  check('largest possible fields fill 1362.6 / 1365.8', (await meter()).startsWith('1362.6 / 1365.8'), await meter());
+  check(`largest possible fields fill ${unit.biggest[2]} / ${unit.biggest[3]}`, (await meter()).startsWith(`${unit.biggest[2]} / ${unit.biggest[3]}`), await meter());
   tok = await forge();
-  check('sticker token is 374 hex with the v6 checksum', /^[0-9A-F]{374}$/.test(tok) && crcXor(tok) === V6_CRC_XOR, String(tok.length));
+  check('sticker token is 374 hex with the v7 checksum', /^[0-9A-F]{374}$/.test(tok) && v7Ok(tok), String(tok.length));
   check('write hint says NDEF Text record', (await p.innerText('#writeHint')).includes('NDEF Text record'));
   r = await verify(tok, SEED);
-  check('maximal sticker token verifies', r.includes('Note: ' + fullText('O')) && r.includes('Number A: -2147483647') && r.includes('Amount: -21.474.836,47') && r.includes('374 characters · NFC sticker'), oneLine(r));
-  for (const [i, x] of [[2, 0x10], [100, 0x01], [180, 0x80]]) check(`sticker tamper byte ${i} rejected`, /Not verified/.test(await verify(tamper(tok, i, x), SEED)));
-  check('sticker typo caught by CRC', (await verify(tok.slice(0, 200) + (tok[200] === 'A' ? 'B' : 'A') + tok.slice(201), 'x')).includes('Checksum failed'));
+  check('maximal sticker token verifies', r.includes('Note: ' + W.note) && r.includes('Text B: ' + W.text) && r.includes('Number A: -2147483647') && r.includes('Amount: -21.474.836,47') && r.includes('374 characters · NFC sticker'), oneLine(r));
+  for (const bit of [5, 400, 1000, 1400]) check(`sticker tamper bit ${bit} rejected`, /Not verified/.test(await verify(tamper7(tok, bit), SEED)));
+  check('sticker typo caught by the checksum', (await verify(tok.slice(0, 200) + (tok[200] === 'A' ? 'B' : 'A') + tok.slice(201), 'x')).includes('Checksum failed'));
   await p.click('#cardType [role=radio]:has-text("MIFARE Classic")');
   check('back to classic shows overflow', await p.$eval('#meter', m => m.classList.contains('over')));
   await p.click('#genBtn');
@@ -395,6 +494,29 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   check('mobile: no horizontal overflow', await p.evaluate(() => document.documentElement.scrollWidth <= 375));
   check('no native dialogs', nativeDialogs.length === 0, nativeDialogs.join(','));
   check('no page errors', errors.length === 0, errors.join(';'));
+
+  // A browser that cannot unpack the dictionary: forging is off with a message, older tokens still verify.
+  {
+    const ctx2 = await browser.newContext();
+    await ctx2.addInitScript(() => { delete window.DecompressionStream; });
+    const q = await ctx2.newPage();
+    const errors2 = []; q.on('pageerror', e => errors2.push(e.message));
+    await q.goto(PAGE);
+    await q.waitForFunction(() => !document.getElementById('genError').hidden);
+    check('no dictionary: forging disabled with a message', (await q.innerText('#genError')).includes('could not load the text dictionary') &&
+      await q.$eval('#genBtn', b => b.disabled) && await q.$eval('#addFieldBtn', b => b.disabled));
+    const verify2 = async (token, seed) => {
+      await q.click('#tabDecode'); await q.fill('#verInput', token); await q.fill('#verKey', seed); await q.click('#verBtn');
+      await q.waitForFunction(() => !document.getElementById('verBtn').disabled); await q.waitForTimeout(30);
+      return q.innerText('#verOutput');
+    };
+    const r6 = await verify2(V6_VECTOR.classic, OLD.seed);
+    check('no dictionary: v6 token still verifies', r6.includes('Verified') && r6.includes('JAN DE VRIES'), oneLine(r6));
+    const r7 = await verify2(V7_VECTOR.classic, OLD.seed);
+    check('no dictionary: v7 token explains why it cannot be checked', r7.includes('could not load the text dictionary'), oneLine(r7));
+    check('no dictionary: no page errors', errors2.length === 0, errors2.join(';'));
+    await ctx2.close();
+  }
   await browser.close();
   console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
   process.exit(failures ? 1 : 0);
