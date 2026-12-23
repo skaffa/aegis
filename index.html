@@ -149,6 +149,8 @@
         .field-row input { height: 32px; }
         .field-name { font-size: 14px; font-weight: 500; }
         .field-bits { font: 500 12px var(--mono); color: var(--ink-3); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .field-msg { grid-column: 2 / 4; margin-top: -4px; font-size: 12.5px; color: var(--accent); }
+        .field-msg:empty { display: none; }
         .flag-value { display: flex; align-items: center; gap: 6px; height: 32px; padding-left: 12px; font-size: 14px; font-weight: 600; }
         .flag-value svg { color: var(--accent); }
         button.field-remove { width: 30px; height: 30px; padding: 0; color: var(--ink-3); }
@@ -1010,7 +1012,9 @@ const dateOffset = (v, ctx) => v - ctx.forgeDay + DATE_BEFORE;
 const dateIsNear = (v, ctx) => { const o = dateOffset(v, ctx); return o >= 0 && o < 4096; };
 
 const ok = value => ({ ok: true, value });
-const err = error => ({ ok: false, error });
+// live: the value is complete but not allowed, so the field says why while typing (a value that
+// is only unfinished is named when forging).
+const err = (error, live = false) => ({ ok: false, error, live });
 const pad2 = n => String(n).padStart(2, '0');
 function formatDateDays(days) {
     const d = new Date(DATE_EPOCH + days * DAY_MS);
@@ -1054,7 +1058,7 @@ const TYPES = {
         parse(s) {
             if (!/^\d+$/.test(s)) return err('enter a whole number');
             const v = BigInt(s);
-            return v > UINT_MAX ? err(`maximum is ${UINT_MAX}`) : ok(v);
+            return v > UINT_MAX ? err(`maximum is ${UINT_MAX}`, true) : ok(v);
         },
         read: readUint, push: pushUint, pop: popUint, format: v => v.toString()
     },
@@ -1064,7 +1068,7 @@ const TYPES = {
         parse(s) {
             if (!/^-?\d+$/.test(s)) return err('enter a whole number');
             const v = BigInt(s);
-            return (v > SINT_MAX || v < -SINT_MAX) ? err(`range is -${SINT_MAX} to ${SINT_MAX}`) : ok(v);
+            return (v > SINT_MAX || v < -SINT_MAX) ? err(`range is -${SINT_MAX} to ${SINT_MAX}`, true) : ok(v);
         },
         read: r => unzigzag(readUint(r)), push: (w, v) => pushUint(w, zigzag(v)), pop: r => unzigzag(popUint(r)),
         format: v => v.toString()
@@ -1082,7 +1086,7 @@ const TYPES = {
             const m = /^(-?)(\d+)(?:,(\d{1,2}))?$/.exec(s);
             if (!m) return err('enter an amount like 12,50');
             const cents = (BigInt(m[2]) * 100n + BigInt((m[3] || '').padEnd(2, '0'))) * (m[1] ? -1n : 1n);
-            return (cents > SINT_MAX || cents < -SINT_MAX) ? err('amount out of range (max 21.474.836,47)') : ok(cents);
+            return (cents > SINT_MAX || cents < -SINT_MAX) ? err('amount out of range (max 21.474.836,47)', true) : ok(cents);
         },
         read: r => unzigzag(readUint(r)), push: (w, v) => pushUint(w, zigzag(v)), pop: r => unzigzag(popUint(r)),
         format: formatAmount
@@ -1096,9 +1100,9 @@ const TYPES = {
             const [d, mo, y] = [+m[1], +m[2], +m[3]];
             const t = Date.UTC(y, mo - 1, d);
             const back = new Date(t);
-            if (back.getUTCDate() !== d || back.getUTCMonth() !== mo - 1) return err('not a real date');
+            if (back.getUTCDate() !== d || back.getUTCMonth() !== mo - 1) return err('not a real date', true);
             const days = (t - DATE_EPOCH) / DAY_MS;
-            return (days < 0 || days > 65535) ? err(`range is 01-01-2025 to ${DATE_MAX_TEXT}`) : ok(days);
+            return (days < 0 || days > 65535) ? err(`range is 01-01-2025 to ${DATE_MAX_TEXT}`, true) : ok(days);
         },
         read: (r, ctx) => Number(r.read(1)) ? Number(r.read(16)) : Number(r.read(12)) + ctx.forgeDay - DATE_BEFORE,
         push: (w, v, ctx) => dateIsNear(v, ctx) ? w.symbol(DATE_NEAR_TABLE, 0).digit(dateOffset(v, ctx), 4096) : w.symbol(DATE_NEAR_TABLE, 1).digit(v, 65536),
@@ -1112,7 +1116,7 @@ const TYPES = {
         parse(s) {
             s = s.trim();
             if (!s) return err('enter some text');
-            return s.length > TEXT_MAX ? err(`maximum ${TEXT_MAX} characters`) : ok(s);
+            return s.length > TEXT_MAX ? err(`maximum ${TEXT_MAX} characters`, true) : ok(s);
         },
         read: readText, pop: popText, format: s => s,
         push: (w, s, ctx, field) => pushText7(w, s, field.kind), pop7: (r, field) => popText7(r, field.kind)
@@ -2090,6 +2094,12 @@ function updateMeter() {
         const p = rowParse(r);
         if (p.ok) entries.push({ field: r.field, value: p.value });
         r.bitsEl.textContent = p.ok ? `${Math.round(valueBits(r.field, p.value, ctx))} bits` : '— bits';
+        const why = !p.ok && p.live ? p.error[0].toUpperCase() + p.error.slice(1) + '.' : '';
+        if (r.input && r.msgEl.textContent !== why) {
+            r.msgEl.textContent = why;
+            markField(r.input, !!why);
+            if (why) r.input.setAttribute('aria-describedby', r.msgEl.id); else r.input.removeAttribute('aria-describedby');
+        }
     }
     const m = measureFields(entries, ctx, activeProfile, stealthOn, effectiveSettings());
     const [used, max] = bitsText(m);
@@ -2138,12 +2148,15 @@ function addFieldRow(field, value = '', focus = false) {
         valueEl.append(iconEl('check'), 'Yes');
     }
     const bitsEl = el('div', '', 'field-bits');
+    const msgEl = el('div', '', 'field-msg');       // why a complete value is not allowed
+    msgEl.id = id + '-msg';
+    msgEl.setAttribute('aria-live', 'polite');
     const remove = el('button', undefined, 'field-remove');
     remove.append(iconEl('cross'));
     remove.type = 'button';
     remove.setAttribute('aria-label', 'Remove ' + field.name);
-    row.append(name, valueEl, bitsEl, remove);
-    const entry = { field, row, input, bitsEl };
+    row.append(name, valueEl, bitsEl, remove, msgEl);
+    const entry = { field, row, input, bitsEl, msgEl };
     remove.addEventListener('click', () => {
         rows.splice(rows.indexOf(entry), 1);
         row.remove();

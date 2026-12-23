@@ -131,7 +131,7 @@ A token holds up to 15 of the 23 fields below. The values follow in code order, 
 | Text | Character by character, then an end mark (left out at 31 characters). Each character's odds mix several models, each weighted by how well it predicted the text so far (below) | 1–31 chars | ordinary words about 2.7–3.5 bits a character; at most 172.5 bits |
 | Flag | Nothing: being present means "yes" | – | 0 bits |
 
-**Typing a date:** the dashes go in by themselves (`31122027` becomes `31-12-2027`); a dot, slash or space works as a dash, `1-1-2027` becomes `01-01-2027`, and a pasted ISO date (`2027-12-31`) is turned around. The bits for a date show once it is complete and valid; an impossible date (`31-02-2027`) or one outside the range is named when you press Forge.
+**Typing a date:** the dashes go in by themselves (`31122027` becomes `31-12-2027`); a dot, slash or space works as a dash, `1-1-2027` becomes `01-01-2027`, and a pasted ISO date (`2027-12-31`) is turned around. The bits for a date show once it is complete and valid. A complete value that is not allowed says why under the field while you type: an impossible date (`31-02-2027`), a date outside the range, or a number past its limit. An unfinished value is only named when you press Forge.
 
 **Text models.** The mix differs per field: a version is mostly digits and dots, a note mostly words.
 - *Words:* the letter model below, mixed within each word with a dictionary of the 10,000 most common Dutch and the 10,000 most common English words (17,717 different words). Inside a word the dictionary predicts the letters that continue a known word and the end of the word; a word it doesn't know falls back on the letter model.

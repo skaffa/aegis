@@ -821,11 +821,22 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   check('length error', (await verify(tok.slice(0, 90), 'x')).includes('this one has 90'));
   check('non-hex error', (await verify(tok.slice(0, 95) + 'Z', 'x')).includes('Only 0–9 and A–F'));
 
-  // validation + overflow
-  await inputOf('Expiry Date').fill('31-02-2031');
+  // validation + overflow; a complete value that is not allowed says why while typing
+  const expMsg = p.locator('.field-row:has(label:has-text("Expiry Date")) .field-msg'), expIn = inputOf('Expiry Date');
+  await expIn.fill(''); await expIn.pressSequentially('3102203');
+  check('an unfinished date says nothing yet', (await expMsg.textContent()) === '' && !(await expIn.getAttribute('aria-invalid')), await expMsg.textContent());
+  await expIn.press('1');
+  check('an impossible date says why while typing', (await expMsg.textContent()) === 'Not a real date.' && (await expIn.getAttribute('aria-invalid')) === 'true'
+    && (await expIn.getAttribute('aria-describedby')) === await expMsg.getAttribute('id'), await expMsg.textContent());
   await p.click('#genBtn');
   check('invalid date blocked inline', (await p.innerText('#genError')).includes('Expiry Date: not a real date'));
-  await inputOf('Expiry Date').fill('31-12-2030');
+  await expIn.fill('15-03-1990');
+  check('a date out of range says why while typing', (await expMsg.textContent()) === 'Range is 01-01-2025 to 07-06-2204.', await expMsg.textContent());
+  await expIn.fill('31-12-2030');
+  check('a valid date clears the message', (await expMsg.textContent()) === '' && !(await expIn.getAttribute('aria-invalid')) && !(await expIn.getAttribute('aria-describedby')));
+  await inputOf('Internal ID').fill('4294967295');
+  check('a number past its maximum says why while typing', (await p.locator('.field-row:has(label:has-text("Internal ID")) .field-msg').textContent()) === 'Maximum is 4294967294.');
+  await inputOf('Internal ID').fill('101');
   await add('Note', 'X'.repeat(31)); await add('Text A', 'Y.'.repeat(15) + 'Y');
   check('meter flags overflow', await p.$eval('#meter', m => m.classList.contains('over')), await meter());
   await p.click('#genBtn');
