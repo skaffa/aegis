@@ -8,7 +8,7 @@ A token is a hex string. The same string goes on the NFC chip, in the QR code an
 
 Open `index.html` in a browser (Chrome, Edge or Firefox). Opening it straight from disk works; on a web server it must be served over `https://`, or the browser hides the crypto functions the page needs.
 
-The **Encode** and **Decode** buttons at the top switch between the two views. The page remembers the view in its address (`#encode` / `#decode`), so a reload or bookmark opens the same one.
+The page opens in dark mode; the sun/moon button in the header switches to light mode, and the browser remembers that choice. The **Encode** and **Decode** buttons at the top switch between the two views. The page remembers the view in its address (`#encode` / `#decode`), so a reload or bookmark opens the same one.
 
 **Forge a token** (Encode)
 1. Enter the **master seed**. This is the only secret; anyone with it can make valid tokens.
@@ -17,6 +17,8 @@ The **Encode** and **Decode** buttons at the top switch between the two views. T
 4. Add the **data fields** you want with **Add field**. The bar above the list shows how many bits are used.
 5. Optionally switch on **Stealth** (see [Stealth tokens](#stealth-tokens)).
 6. Press **Forge token**. The token appears on the card preview; **Copy** gives the bare hex string without spaces.
+
+If you change anything that affects the token after forging (seed, key index, card type, Stealth, a field or a value), the card dims, shows **Changed since forging** and the button becomes **Forge again**. Changing it back clears the warning.
 
 **Verify a token** (Decode)
 Paste the token (spaces and line breaks are ignored), enter the seed and press **Verify**. For standard tokens the detected key index appears as soon as the whole token is in, before the seed is entered, and a typo is caught by the checksum even without the seed. Stealth tokens are recognised automatically, but only once the seed is entered.

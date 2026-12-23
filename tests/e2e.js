@@ -150,6 +150,16 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   check('reload keeps the Decode view', await visible() === 'verSection');
   await p.click('#tabEncode');
 
+  // Theme: dark by default, light toggle remembered across reloads
+  const scheme = () => p.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
+  check('dark mode by default', await scheme() === 'dark');
+  await p.click('#themeBtn');
+  check('toggle switches to light', await scheme() === 'light' && await p.getAttribute('#themeBtn', 'aria-label') === 'Switch to dark mode');
+  await p.reload();
+  check('light mode remembered after reload', await scheme() === 'light');
+  await p.click('#themeBtn');
+  check('toggle back to dark', await scheme() === 'dark' && await p.evaluate(() => localStorage.getItem('aegis-theme')) === null);
+
   check('default 4 fields use 55 bits', (await meter()).startsWith('55 / 248'), await meter());
 
   let r = await verify(LEGACY.token, LEGACY.seed);
@@ -167,6 +177,33 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   check('token shown 6 groups per line (4 lines)', await p.$$eval('#genOutput .token-group', g => new Set(g.map(x => x.offsetTop)).size) === 4);
   r = await verify(tok, SEED);
   check('default fields verify', ['Internal ID: 101', 'Version: 1.0', 'Project Type: 10', 'Location: 1', '96 characters · MIFARE Classic sector'].every(s => r.includes(s)), oneLine(r));
+
+  // Reminder to forge again after changes
+  const stale = () => p.evaluate(() => document.getElementById('tokenCard').classList.contains('stale'));
+  const genLabel = () => p.innerText('#genBtn');
+  check('fresh token is not marked out of date', !(await stale()) && await genLabel() === 'Forge token');
+  await inputOf('Location').fill('2');
+  check('changing a value marks the token out of date', await stale() && await genLabel() === 'Forge again' && (await p.innerText('#staleTag')).includes('Changed'));
+  await inputOf('Location').fill('1');
+  check('changing it back clears the mark', !(await stale()) && await genLabel() === 'Forge token');
+  await p.click('#stealthBtn');
+  check('stealth switch marks it out of date', await stale());
+  await p.click('#stealthBtn');
+  check('stealth off again clears it', !(await stale()));
+  await p.fill('#genKeyIdx', 'ZZZ999');
+  check('key index change marks it out of date', await stale());
+  await p.fill('#genKeyIdx', 'A2B3C4');
+  await add('Flag 1');
+  check('adding a field marks it out of date', await stale());
+  await removeField('Flag 1');
+  await p.click('#cardType [role=radio]:has-text("NFC sticker")');
+  check('card type change marks it out of date', await stale());
+  await p.click('#cardType [role=radio]:has-text("MIFARE Classic")');
+  await p.fill('#genKey', SEED + '!');
+  check('seed change marks it out of date', await stale());
+  await forge();
+  check('forging again clears the mark', !(await stale()) && await genLabel() === 'Forge token');
+  await p.fill('#genKey', SEED); await forge();
   check('index detected', (await p.innerText('#detIdxText')) === 'A2B3C4');
 
   // ---------------- stealth mode ----------------
