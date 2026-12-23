@@ -47,6 +47,11 @@
         h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -.005em; }
         svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
         [hidden] { display: none !important; }
+        /* Text that switches between known variants: all share one cell, so the box keeps the size of the largest */
+        .stack { display: inline-grid; }
+        .stack > * { grid-area: 1 / 1; visibility: hidden; }
+        .stack > .on { visibility: visible; }
+        .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
         /* Header */
         .top { max-width: 1240px; margin: 0 auto; padding: 16px max(16px, 3vw) 14px; display: flex; align-items: center; gap: 12px 28px; flex-wrap: wrap; }
@@ -116,14 +121,17 @@
         .adv-toggle:hover { color: var(--ink); background: var(--track); }
         .adv-toggle .chev { width: 15px; height: 15px; transition: transform .15s; }
         .adv-toggle[aria-expanded=true] .chev { transform: rotate(90deg); }
-        .adv-sum { font-weight: 500; color: var(--accent); white-space: normal; text-align: left; }
+        .adv-toggle { max-width: calc(100% + 6px); }
+        .adv-sum { font-weight: 500; color: var(--accent); overflow: hidden; text-overflow: ellipsis; }   /* one line: a change never moves the panel */
         .adv-grid { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 10px 14px; margin-top: 8px; }
         .adv-grid > .lbl { margin: 0; padding-top: 9px; }
         .adv-hint { margin-top: 4px; font-size: 12.5px; line-height: 1.4; color: var(--ink-3); }
+        .adv-hint > .stack, .adv-note > .stack { display: grid; }
         .seg button:disabled { opacity: .45; }
         .seg .delta { font: 500 11.5px var(--mono); color: var(--ink-3); }
         .seg .delta.gain { color: light-dark(#2f7d4a, #6cc58b); }
         .adv-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 16px; flex-wrap: wrap; margin-top: 12px; }
+        .adv-foot #advReset[hidden] { display: inline-flex !important; visibility: hidden; }   /* keeps its place, so the note never rewraps */
         .adv-note { flex: 1 1 260px; font-size: 12.5px; line-height: 1.45; color: var(--ink-2); }
         .btn-link { height: auto; padding: 0; font-size: 13px; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; }
         .btn-link:hover { color: var(--ink); }
@@ -131,8 +139,11 @@
         /* Data fields */
         .meter-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
         .meter-head h2 { white-space: nowrap; }
-        .meter-text { margin-left: auto; font: 500 13px var(--mono); color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
-        .meter-extra { color: var(--ink-3); }
+        .meter-head { position: relative; }
+        .bits-btn { margin-left: auto; height: 30px; padding: 0 8px 0 7px; gap: 6px; border-radius: 6px; color: var(--ink-3); }
+        .bits-btn svg { width: 15px; height: 15px; }
+        .bits-btn:hover, .bits-btn[aria-expanded=true] { background: var(--track); color: var(--ink); }
+        .meter-text { font: 500 13px var(--mono); color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
         .meter.over .meter-text { color: var(--accent); }
         .meter-bar { height: 4px; border-radius: 2px; background: var(--rule); overflow: hidden; margin-bottom: 4px; }
         .meter-fill { width: 0; height: 100%; border-radius: 2px; background: var(--ink); transition: width .2s; }
@@ -144,12 +155,51 @@
         .menu button:hover, .menu button:focus-visible { background: var(--field); outline: none; }
         .menu .hint { font-size: 12.5px; font-weight: 400; color: var(--ink-3); }
 
-        .field-row { display: grid; grid-template-columns: 140px minmax(0, 1fr) 60px 30px; gap: 10px; align-items: center; padding: 4px 0; border-top: 1px solid var(--rule); }
+        /* Bit breakdown: overhead in a muted ink, your data in the accent, free room as the track
+           (each pair checked for colour-blind separation and 3:1 contrast on the panel, both modes) */
+        .bits-pop { --bit-frame: light-dark(#8e877d, #aba49b); --bit-data: var(--accent); --bit-free: var(--rule);
+            position: absolute; right: 0; top: calc(100% + 6px); z-index: 16; width: min(392px, 100%); padding: 12px 16px 14px;
+            background: var(--panel); border-radius: 12px; box-shadow: 0 0 0 1px var(--rule), 0 18px 36px -12px var(--shadow); outline: none; }
+        .bp-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+        .bp-head h3 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -.005em; }
+        button.bp-close { width: 28px; height: 28px; padding: 0; margin-right: -6px; color: var(--ink-3); }
+        button.bp-close:hover { color: var(--ink); background: var(--track); }
+        .bp-sub { font-size: 12.5px; color: var(--ink-2); }
+        .bp-sub b { font-weight: 600; color: var(--ink); }
+        .bp-bar { position: relative; display: flex; gap: 2px; height: 8px; margin: 11px 0 9px; }
+        .bp-bar i { flex: 0 1 0; min-width: 0; background: var(--c); transition: opacity .15s; }
+        .bp-bar i:first-of-type { border-radius: 4px 0 0 4px; }
+        .bp-bar i:last-of-type { border-radius: 0 4px 4px 0; }
+        .bp-bar.hl i:not(.on) { opacity: .28; }
+        .bp-tip { position: absolute; bottom: calc(100% + 7px); padding: 4px 8px; border-radius: 6px; background: var(--ink); color: var(--panel); font-size: 12px; font-weight: 500; white-space: nowrap; pointer-events: none; }
+        .bp-list { margin: 0; padding: 0; list-style: none; }
+        .bp-list li { display: grid; grid-template-columns: 10px auto minmax(0, 1fr) auto; align-items: baseline; column-gap: 8px; margin: 0 -6px; padding: 1px 6px; border-radius: 5px; font-size: 13.5px; line-height: 1.5; transition: background-color .15s; }
+        .bp-list li.on { background: var(--field); }
+        .bp-list .bp-group { margin-top: 5px; font-weight: 600; }
+        .bp-list .bp-group:first-child { margin-top: 0; }
+        .bp-sw { width: 10px; height: 10px; border-radius: 3px; background: var(--c); align-self: center; }
+        .bp-sw.free { box-shadow: inset 0 0 0 1px var(--rule-2); }
+        .bp-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 400; color: var(--ink-3); }
+        .bp-num { font: 500 12.5px var(--mono); font-variant-numeric: tabular-nums; text-align: right; color: var(--ink-2); }
+        .bp-group .bp-num { color: var(--ink); }
+        .bp-squeeze { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--rule); }
+        .bp-cmp { display: grid; grid-template-columns: 54px minmax(0, 1fr) auto; align-items: center; column-gap: 8px; height: 20px; font-size: 12.5px; color: var(--ink-2); }
+        .bp-cmp i { display: block; height: 8px; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--c); }
+        .bp-cmp b { font: 500 12.5px var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); text-align: right; }
+        .bp-facts { margin: 6px 0 0; padding: 0; list-style: none; font-size: 12.5px; line-height: 1.45; color: var(--ink-2); }
+        .bp-facts li { position: relative; padding-left: 12px; }
+        .bp-facts li::before { content: ''; position: absolute; left: 2px; top: .62em; width: 4px; height: 4px; border-radius: 50%; background: var(--ink-3); }
+        .bp-facts strong { font-weight: 600; color: var(--ink); }
+        .bp-text { margin-top: 6px; font-size: 12.5px; line-height: 1.45; color: var(--ink-2); }
+        .bp-text.bad { color: var(--accent); }
+
+        .field-row { position: relative; display: grid; grid-template-columns: 140px minmax(0, 1fr) 60px 30px; gap: 10px; align-items: center; padding: 4px 0; border-top: 1px solid var(--rule); }
         .field-row:last-child { border-bottom: 1px solid var(--rule); }
         .field-row input { height: 32px; }
         .field-name { font-size: 14px; font-weight: 500; }
         .field-bits { font: 500 12px var(--mono); color: var(--ink-3); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-        .field-msg { grid-column: 2 / 4; margin-top: -4px; font-size: 12.5px; color: var(--accent); }
+        /* Hangs from the input over the row below instead of pushing the rows down */
+        .field-msg { position: absolute; grid-column: 2 / 4; grid-row: 1; top: 100%; left: 6px; z-index: 3; max-width: calc(100% - 6px); padding: 2px 8px 3px; border-radius: 0 0 6px 6px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 500; line-height: 1.35; box-shadow: 0 6px 12px -6px var(--shadow); }
         .field-msg:empty { display: none; }
         .flag-value { display: flex; align-items: center; gap: 6px; height: 32px; padding-left: 12px; font-size: 14px; font-weight: 600; }
         .flag-value svg { color: var(--accent); }
@@ -177,11 +227,12 @@
         @container (max-width: 480px) { .stale-tag .long { display: none; } }
         .no-anim, .no-anim * { transition: none !important; }
         .card.stale .token { opacity: .3; transition: opacity .2s; }
-        .btn-primary.attn::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #fff; animation: pulse 1.6s ease-in-out infinite; }
+        #genBtn { position: relative; }
+        .btn-primary.attn::before { content: ''; position: absolute; left: 10px; top: calc(50% - 3.5px); width: 7px; height: 7px; border-radius: 50%; background: #fff; animation: pulse 1.6s ease-in-out infinite; }   /* in the padding: the label stays put */
         @keyframes pulse { 50% { opacity: .25; } }
         .token { font: 500 4.55cqi/1.55 var(--mono); max-width: 30.5ch; }
-        .card.sticker .token { font-size: 2.35cqi; max-width: 60.5ch; }
-        @container (max-width: 520px) { .card.sticker .token { font-size: 4.55cqi; max-width: 30.5ch; } }
+        .card.sticker .token { font-size: 2.35cqi; max-width: 60.5ch; min-height: calc(8 * 1.55em); }   /* a full sticker token: stealth ones are shorter */
+        @container (max-width: 520px) { .card.sticker .token { font-size: 4.55cqi; max-width: 30.5ch; min-height: calc(16 * 1.55em); } }
         .token-group { display: inline-block; margin-right: .62em; white-space: nowrap; }
         .token.empty { color: color-mix(in srgb, currentColor 22%, transparent); }
 
@@ -218,6 +269,7 @@
         .record dt { color: var(--ink-2); font-size: 14px; }
         .record dd { margin: 0; font-weight: 600; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
         .meta { margin-top: 12px; font-size: 13px; color: var(--ink-2); }
+        .nowrap { white-space: nowrap; }
         .legacy { margin-top: 10px; font-size: 13.5px; color: var(--accent); }
 
         /* Tooltip, toast, dialog (all custom; no browser-native popups) */
@@ -226,6 +278,7 @@
         [data-tip]:focus-visible::after { opacity: 1; }
         @media (hover: hover) { [data-tip]:hover::after { opacity: 1; transition-delay: .35s; } }
         .top [data-tip]::after { bottom: auto; top: calc(100% + 8px); }   /* header sits at the top edge: open below */
+        .bits-btn[aria-expanded="true"]::after { display: none; }        /* the breakdown itself is open */
         .toast { position: fixed; left: 50%; bottom: 22px; z-index: 20; max-width: calc(100% - 32px); padding: 10px 16px; border-radius: 10px; background: var(--ink); color: var(--panel); font-size: 14px; font-weight: 500; box-shadow: 0 14px 30px -10px var(--shadow); opacity: 0; transform: translate(-50%, 12px); pointer-events: none; transition: opacity .2s, transform .2s; }
         .toast.show { opacity: 1; transform: translate(-50%, 0); }
         .toast.error { background: var(--accent); color: #fff; }
@@ -247,18 +300,31 @@
             .top { padding-top: 12px; gap: 10px 12px; }
             .tabs { order: 3; flex: 1 0 100%; }
             .tabs button { flex: 1; }
+            #helpBtn { width: var(--ctl); padding: 0; }
             #helpBtn span { display: none; }
             .panel { padding: 14px 14px 16px; border-radius: 12px; }
             .key-grid { grid-template-columns: minmax(0, 1fr); }
             .adv-grid { grid-template-columns: minmax(0, 1fr); gap: 4px; }
             .adv-grid > .lbl { padding-top: 8px; }
             .seg .delta { display: none; }
-            .field-row { grid-template-columns: 92px minmax(0, 1fr) 50px 30px; gap: 6px; }
+            .field-row { grid-template-columns: 92px minmax(0, 1fr) 60px 30px; gap: 6px; }
             .field-name { font-size: 13px; }
-            .meter-extra, .meter-unit { display: none; }
+            .meter-unit { display: none; }
             .menu { width: min(290px, calc(100vw - 40px)); }
             .dlg-body dl div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
             .actions { flex-wrap: wrap; }
+        }
+        @media (max-width: 400px) {   /* the bit readout gets a row of its own, right above the meter bar */
+            .meter-head { flex-wrap: wrap; row-gap: 0; }
+            .meter-head::after { content: ''; order: 2; flex-basis: 100%; }
+            .add-field { order: 1; margin-left: auto; }
+            .bits-btn { order: 3; margin-right: -7px; }
+            .bits-btn::after { bottom: auto; top: calc(100% + 6px); }   /* above it is Add field */
+            .meter-unit { display: inline; }
+        }
+        @media (max-width: 350px) {
+            .top { column-gap: 8px; }
+            .brand { gap: 8px; font-size: 17px; }
         }
         @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
     </style>
@@ -337,7 +403,19 @@
             <div class="meter" id="meter">
                 <div class="meter-head">
                     <h2 id="fieldsLabel">Data fields</h2>
-                    <span class="meter-text" id="meterText" aria-live="polite">0.0 / 261.5 bits</span>
+                    <button type="button" class="bits-btn" id="bitsBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="bitsPop" data-tip="Where the bits go">
+                        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 0 8 8h-8z"/><path d="M14.5 1.5a8 8 0 0 1 8 8h-8z"/></svg>
+                        <span class="sr-only">Where the bits go: </span><span class="meter-text" id="meterText" aria-live="polite">0.0 / 261.5 bits</span>
+                    </button>
+                    <div class="bits-pop" id="bitsPop" role="dialog" aria-labelledby="bitsTitle" tabindex="-1" hidden>
+                        <div class="bp-head">
+                            <h3 id="bitsTitle">Where the bits go</h3>
+                            <button type="button" class="bp-close" id="bitsClose" aria-label="Close">
+                                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+                            </button>
+                        </div>
+                        <div id="bitsBody"></div>
+                    </div>
                     <div class="add-field">
                         <button type="button" class="btn-line" id="addFieldBtn" aria-haspopup="true" aria-expanded="false" aria-controls="addFieldMenu">
                             <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add field
@@ -417,7 +495,7 @@
             <h3>Seed and key index</h3>
             <p>The seed is the only secret. It is stretched with PBKDF2-SHA256 (600,000 rounds), so guessing it from a captured token is slow; a long, random seed is still the real protection. The 6-character key index tells you which seed a token belongs to. It is readable without the seed but masked differently in every token, and changing it breaks the seal.</p>
             <h3>Data fields</h3>
-            <p>Up to 15 fields: 261.5 bits on a MIFARE sector, 1,372.1 on a sticker. The whole token is packed as one number with arithmetic coding, so each value costs exactly its information content and nothing is rounded up. Which fields are present costs 7 bits for the four starting fields and at most 25.4 for any other choice; fields always appear in list order.</p>
+            <p>Up to 15 fields: 261.5 bits on a MIFARE sector, 1,372.1 on a sticker. The whole token is packed as one number with arithmetic coding, so each value costs exactly its information content and nothing is rounded up. Which fields are present costs 7 bits for the four starting fields and at most 25.4 for any other choice; fields always appear in list order. The figures above the list open a breakdown of where every bit of the token goes.</p>
             <dl>
                 <div><dt>Number</dt><dd>6 bits up to 15, 10 up to 271, 18 up to 65,807, otherwise 34 (max 4,294,967,294)</dd></div>
                 <div><dt>Whole number, amount</dt><dd>The same, with a sign; amounts keep 2 decimals</dd></div>
@@ -2011,14 +2089,35 @@ function markField(input, hasError) {
     if (hasError) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
 }
 
+// Text that switches between known variants without moving anything (see .stack): only the current one shows.
+function makeStack(variants) {
+    const stack = el('span', undefined, 'stack');
+    for (const text of new Set(variants)) stack.append(el('span', text));
+    return stack;
+}
+function setStack(stack, text) {
+    let hit = [...stack.children].find(n => n.textContent === text);
+    if (!hit) hit = stack.appendChild(el('span', text));   // not foreseen: shown all the same
+    for (const n of stack.children) n.classList.toggle('on', n === hit);
+}
+function setLabel(node, text) {
+    const stack = node.querySelector(':scope > .stack');
+    if (stack) setStack(stack, text); else node.textContent = text;
+}
+const labelOf = node => node.querySelector(':scope > .stack > .on')?.textContent ?? node.textContent;
+for (const [id, labels] of [['genBtn', ['Forge token', 'Forge again', 'Forging…']], ['verBtn', ['Verify', 'Verifying…']]]) {
+    $(id).replaceChildren(makeStack(labels));
+    setLabel($(id), labels[0]);
+}
+
 async function withBusy(btn, label, fn) {
     if (btn.disabled) return;
-    const original = btn.textContent;
+    const original = labelOf(btn);
     btn.disabled = true;
     btn.classList.add('busy');
-    btn.textContent = label;
+    setLabel(btn, label);
     try { return await fn(); }
-    finally { btn.disabled = false; btn.classList.remove('busy'); btn.textContent = original; }
+    finally { btn.disabled = false; btn.classList.remove('busy'); setLabel(btn, original); }
 }
 
 const dateFmt = new Intl.DateTimeFormat('nl-NL', { day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -2037,7 +2136,12 @@ function renderVerified(box, rows, timestamp, legacy, size = '', note = '', sett
         }
         parts.push(list);
     }
-    parts.push(el('p', [size, 'Forged ' + formatDutch(new Date(timestamp * 1000))].filter(Boolean).join(' · '), 'meta'));
+    const meta = el('p', undefined, 'meta');               // lines break between the parts, never inside a date
+    [...(size ? size.split(' · ') : []), 'Forged ' + formatDutch(new Date(timestamp * 1000))].forEach((text, i) => {
+        if (i) meta.append(' · ');
+        meta.append(el('span', text, 'nowrap'));
+    });
+    parts.push(meta);
     // Short seals pass only when the minimum seal (Advanced) allows them: say so, as it is easy to forget.
     if (legacy) parts.push(el('p', `Legacy v2 token: 24-bit seal and no key stretching. Accepted because Minimum seal is set to ${minSeal} bits; reissue it in the current format when possible.`, 'legacy'));
     if (settings?.seal === 1) parts.push(el('p', `32-bit seal: forging a token by guessing takes about 4.3 billion tries. Accepted because Minimum seal is set to ${minSeal} bits.`, 'legacy'));
@@ -2105,9 +2209,9 @@ function updateMeter() {
     const [used, max] = bitsText(m);
     $('meter').classList.toggle('over', !m.fits);
     $('meterFill').style.width = Math.min(100, m.used / m.cap * 100) + '%';
-    $('meterText').replaceChildren(`${used} / ${max}`, el('span', ' bits' + (m.fits ? '' : ' (too much)'), 'meter-unit'));
-    if (rows.length) $('meterText').append(el('span', ` · list ${Math.round(fieldSetBits(rows.map(r => r.field.code)))}`, 'meter-extra'));
-    if (stealthOn) $('meterText').append(el('span', ' · stealth', 'meter-extra'));
+    // One width whatever the figures (figure spaces); over the limit the numbers and the red bar show it, and screen readers hear it.
+    $('meterText').replaceChildren(`${used.padStart(max.length, '\u2007')} / ${max}`, el('span', ' bits', 'meter-unit'));
+    if (!m.fits) $('meterText').append(el('span', ' (too much)', 'sr-only'));
     $('addFieldBtn').disabled = rows.length >= FMT.MAX_FIELDS || rows.length >= FIELDS.length || !!$('addFieldBtn').dataset.locked;
     if (!rows.length && !$('fieldList').querySelector('.fields-empty')) {
         $('fieldList').append(el('div', 'No fields yet. The token will only carry its forge time.', 'fields-empty'));
@@ -2115,6 +2219,7 @@ function updateMeter() {
         $('fieldList').querySelector('.fields-empty')?.remove();
     }
     checkStale();
+    if (!$('bitsPop').hidden) renderBits();
 }
 
 function addFieldRow(field, value = '', focus = false) {
@@ -2206,7 +2311,178 @@ menu.addEventListener('keydown', e => {
     else if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); closeMenu(); }
 });
 document.addEventListener('pointerdown', e => {
-    if (!menu.hidden && !menu.contains(e.target) && e.target !== menuBtn) closeMenu(false);
+    if (!menu.hidden && !menu.contains(e.target) && !menuBtn.contains(e.target)) closeMenu(false);
+    if (!bitsPop.hidden && !bitsPop.contains(e.target) && !bitsBtn.contains(e.target)) closeBits(false);
+});
+
+/* ---------------- Bit breakdown (popover from the meter readout) ---------------- */
+
+const bitsBtn = $('bitsBtn'), bitsPop = $('bitsPop');
+const fmtBits = n => n.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const fmtPct = (part, whole) => `${Math.round(part / whole * 100)}\u00A0%`;
+function bigWords(n) {                                    // 2176782336 -> "2.18 billion"
+    for (const [v, word] of [[1e18, 'quintillion'], [1e15, 'quadrillion'], [1e12, 'trillion'], [1e9, 'billion'], [1e6, 'million']])
+        if (n >= v) return `${+(n / v).toPrecision(3)} ${word}`;
+    return n.toLocaleString('en-US');
+}
+
+// Where every bit of the token goes for the form as it is now. The parts add up to the token's size:
+// each layer of the format takes log2 of the values it multiplies in, the fields what the coder spends.
+function bitsBreakdown() {
+    const ctx = nowCtx(), profile = activeProfile, s = effectiveSettings();
+    const entries = [], skipped = [];
+    for (const r of rows) {
+        const p = rowParse(r);
+        if (p.ok) entries.push({ field: r.field, value: p.value }); else skipped.push(r.field.name);
+    }
+    const m = measureFields(entries, ctx, profile, stealthOn, s);
+    const S = sealBitsOf(s), IDX = indexLimitOf(s);
+    const seal = { name: 'Seal', bits: S, note: `${bigWords(2 ** S)} values` };
+    const frame = [];
+    let total, grows = false;
+    if (stealthOn) {
+        const v4 = isStealthV4(s);
+        const size = v4 ? { fit: stealthV4Fit(profile, s), pad: STEALTH_V4.SIZES[profile.id].pad } : STEALTH.SIZES[profile.id];
+        total = size.fit * 8;
+        grows = size.pad > 0;
+        frame.push({ name: 'Salt', bits: STEALTH.SALT_BYTES * 8, note: 'fresh keys for every token' }, seal);
+        if (v4) frame.push({ name: 'Index length', bits: Math.log2(INDEX_SIZES.length), note: INDEX_SIZES.slice().sort((a, b) => a - b).join(', ').replace(/, (\d+)$/, ' or $1') + ' characters' });
+    } else {
+        total = profile.hexLen * 4;
+        const strong = s.ec === 1, room = isDefault(s) ? v7YMax(profile) : v8Room(profile, strong);
+        frame.push(strong ? { name: 'Error correction', bits: total - log2Big(room), note: 'repairs any 2 typos' }
+            : { name: 'Checksum', bits: total - log2Big(room), note: 'catches any 1 or 2 typos' });
+        if (!isDefault(s)) {
+            const lay = v8Layout(profile, s);
+            frame.push({ name: 'Settings', bits: log2Big(room) - log2Big(lay.Q), note: `1 of ${lay.codes} combinations` });
+        }
+        frame.push(seal);
+    }
+    frame.push({ name: 'Key index', bits: log2Big(IDX), note: `${bigWords(Number(IDX))} indexes` },
+        { name: 'Forge time', bits: TIME_BITS, note: 'every second, 2025–2099' });
+    const data = [{ name: 'Field list', bits: fieldSetBits(entries.map(e => e.field.code)),
+        note: entries.length ? `which ${entries.length} of ${FIELDS.length} fields` : 'no fields yet' }];
+    for (const { field, value } of entries) data.push({ name: field.name, bits: valueBits(field, value, ctx), note: TYPES[field.type].format(value), field });
+    return { profile, total, grows, frame, data, m, used: m.used, free: Math.max(0, m.cap - m.used), over: Math.max(0, m.used - m.cap), skipped };
+}
+
+function renderBits() {
+    const b = bitsBreakdown();
+    // Group totals as the meter rounds them (used up, room down), so they match it and add up.
+    const [usedText, capText] = bitsText(b.m), cap = Number(capText);
+    const groups = [
+        { name: 'Overhead', color: 'var(--bit-frame)', parts: b.frame, bits: b.total - b.m.cap, text: fmtBits(b.total - cap) },
+        { name: 'Your data', color: 'var(--bit-data)', parts: b.data, bits: b.used, text: fmtBits(Number(usedText)) },
+        { name: b.grows ? 'Room to grow' : 'Free', color: 'var(--bit-free)', parts: [], bits: b.free, free: true,
+            text: fmtBits(Math.max(0, cap - Number(usedText))), note: b.grows ? 'only written when needed' : 'unused; reads as random data' }
+    ];
+    const sub = el('p', undefined, 'bp-sub');
+    sub.append(`${b.profile.short}${stealthOn ? ', stealth' : ''} · ${b.grows ? 'up to ' : ''}${b.total / 4} hex characters × 4 bits = `, el('b', `${b.total.toLocaleString('en-US')} bits`));
+
+    // Bar: one block per part (a part at zero draws nothing), free room as the track.
+    const bar = el('div', undefined, 'bp-bar');
+    bar.setAttribute('role', 'img');
+    bar.setAttribute('aria-label', groups.map(g => `${g.name} ${g.text} bits`).join(', ') + ` of ${b.total}`);
+    const list = el('ul', undefined, 'bp-list');
+    let k = 0;
+    groups.forEach((g, gi) => {
+        const head = el('li', undefined, 'bp-group');
+        const sw = el('span', undefined, 'bp-sw' + (g.free ? ' free' : ''));
+        sw.style.setProperty('--c', g.color);
+        head.append(sw, el('span', g.name), el('span', g.note || fmtPct(g.bits, b.total), 'bp-note'), el('span', g.text, 'bp-num'));
+        head.dataset.group = gi;
+        list.append(head);
+        const blocks = g.free ? [{ name: g.name, bits: g.bits }] : g.parts;
+        for (const p of blocks) {
+            const id = String(k++);
+            if (p.bits >= 0.005) {
+                const seg = el('i');
+                seg.style.setProperty('--c', g.color);
+                seg.style.flexGrow = p.bits;
+                Object.assign(seg.dataset, { part: id, group: gi, tip: `${p.name} · ${fmtBits(p.bits)} bits · ${fmtPct(p.bits, b.total)}` });
+                bar.append(seg);
+            }
+            if (g.free) { head.dataset.part = id; continue; }
+            const row = el('li');
+            row.append(el('span'), el('span', p.name), el('span', p.note, 'bp-note'), el('span', fmtBits(p.bits), 'bp-num'));
+            row.dataset.part = id;
+            row.dataset.group = gi;
+            list.append(row);
+        }
+    });
+    const body = [sub, bar, list];
+
+    // Packed against the same data written out as "Field: value" lines, one byte per character.
+    const fields = b.data.slice(1);
+    if (fields.length) {
+        const lines = fields.map(p => `${p.name}: ${p.note}`);
+        const chars = lines.join('\n').length, textBits = chars * 8, ratio = textBits / b.used;
+        const box = el('div', undefined, 'bp-squeeze');
+        const scale = Math.max(textBits, b.used);
+        for (const [label, bits, text, color] of [['As text', textBits, textBits.toLocaleString('en-US'), 'var(--bit-frame)'], ['Packed', b.used, groups[1].text, 'var(--bit-data)']]) {
+            const line = el('div', undefined, 'bp-cmp'), track = el('div'), fill = el('i');
+            fill.style.setProperty('--c', color);
+            fill.style.width = bits / scale * 100 + '%';
+            track.append(fill);
+            line.append(el('span', label), track, el('b', `${text} bits`));
+            box.append(line);
+        }
+        const facts = el('ul', undefined, 'bp-facts'), first = el('li');
+        first.append(el('strong', `${ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1)}× smaller`), ` than the same as “Field: value” text (${chars} characters)`);
+        facts.append(first);
+        const best = fields.filter(p => p.bits >= 0.5).map(p => ({ p, gain: p.note.length * 8 / p.bits })).sort((x, y) => y.gain - x.gain)[0];
+        if (best) facts.append(el('li', `Best squeeze: ${best.p.name}, ${best.p.note.length} character${best.p.note.length === 1 ? '' : 's'} in ${fmtBits(best.p.bits)} bits`));
+        const flags = fields.filter(p => p.field.type === 'flag').length;
+        if (flags) facts.append(el('li', `${flags > 1 ? 'Flags cost' : 'A flag costs'} 0 bits: being on the list is ${flags > 1 ? 'their' : 'its'} value`));
+        box.append(facts);
+        body.push(box);
+    }
+    const foot = [];
+    if (b.over) foot.push(el('p', `${fmtBits(b.over)} bits too many: remove a field or shorten a value.`, 'bp-text bad'));
+    if (b.skipped.length) foot.push(el('p', `Not counted until filled in correctly: ${b.skipped.join(', ')}.`, 'bp-text'));
+    if (b.grows) foot.push(el('p', 'A stealth sticker token is only as long as its data, plus 0 to 16 random bytes, so its length gives nothing away.', 'bp-text'));
+    body.push(...foot);
+    $('bitsBody').replaceChildren(...body);
+}
+
+// Hover a block or a row: it lights up in both places; blocks also show their figures.
+function lightBits(target) {
+    const part = target?.closest?.('[data-part]')?.dataset.part;
+    const group = part === undefined ? target?.closest?.('.bp-group')?.dataset.group : undefined;
+    const bar = bitsPop.querySelector('.bp-bar');
+    if (!bar) return;
+    bar.classList.toggle('hl', part !== undefined || group !== undefined);
+    bitsPop.querySelectorAll('[data-part], .bp-group').forEach(n => n.classList.toggle('on',
+        part !== undefined ? n.dataset.part === part : group !== undefined && n.dataset.group === group));
+    bar.querySelector('.bp-tip')?.remove();
+    const seg = target?.closest?.('.bp-bar i');
+    if (!seg) return;
+    const tip = el('span', seg.dataset.tip, 'bp-tip');
+    bar.append(tip);
+    const center = seg.offsetLeft + seg.offsetWidth / 2, w = tip.offsetWidth;
+    tip.style.left = Math.max(-4, Math.min(bar.offsetWidth - w + 4, center - w / 2)) + 'px';
+}
+bitsPop.addEventListener('pointerover', e => lightBits(e.target));
+bitsPop.addEventListener('pointerleave', () => lightBits(null));
+
+function openBits() {
+    renderBits();
+    bitsPop.hidden = false;
+    bitsBtn.setAttribute('aria-expanded', 'true');
+    bitsPop.focus({ preventScroll: true });
+    bitsPop.scrollIntoView({ block: 'nearest' });
+}
+function closeBits(returnFocus = true) {
+    if (bitsPop.hidden) return;
+    bitsPop.hidden = true;
+    bitsBtn.setAttribute('aria-expanded', 'false');
+    if (returnFocus) bitsBtn.focus();
+}
+bitsBtn.addEventListener('click', () => bitsPop.hidden ? openBits() : closeBits());
+$('bitsClose').addEventListener('click', () => closeBits());
+bitsPop.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); closeBits(); } });
+bitsPop.addEventListener('focusout', e => {
+    if (e.relatedTarget && !bitsPop.contains(e.relatedTarget) && e.relatedTarget !== bitsBtn) closeBits(false);
 });
 
 /* ---------------- Generate ---------------- */
@@ -2230,7 +2506,7 @@ function renderCard() {
         out.setAttribute('aria-label', 'Token ' + t.hex);
         $('cardMeta').textContent = `${t.hex.length} chars · ${formatDutch(new Date(t.timestamp * 1000)).slice(0, -3)}`;   // no seconds: room for the tags
     } else {
-        out.replaceChildren(...Array.from({ length: profile.id === 'sticker' ? 36 : 24 }, () => el('span', '····', 'token-group')));
+        out.replaceChildren(...Array.from({ length: Math.ceil(profile.hexLen / 4) }, () => el('span', '····', 'token-group')));   // as long as a token: forging moves nothing
         out.classList.add('empty');
         out.removeAttribute('aria-label');
         $('cardMeta').textContent = 'Not forged yet';
@@ -2247,7 +2523,7 @@ function checkStale() {
     const stale = !!shownToken && forgedSnapshot !== inputSnapshot();
     $('tokenCard').classList.toggle('stale', stale);
     const btn = $('genBtn');
-    if (!btn.disabled) btn.textContent = stale ? 'Forge again' : 'Forge token';
+    if (!btn.disabled) setLabel(btn, stale ? 'Forge again' : 'Forge token');
     btn.classList.toggle('attn', stale);
 }
 
@@ -2593,36 +2869,36 @@ $('cardType').addEventListener('keydown', e => {
 // The settings the next token gets (stealth tokens have no error correction to choose).
 const effectiveSettings = () => stealthOn ? forStealth(settings) : { ...settings };
 let hashPref = 0;                       // the PBKDF2 hash last chosen, kept while scrypt is selected
-const EVERY_TOKEN = ' Use it for every token of this seed: the weakest stretching used sets how hard the seed is to guess.';
+const WEAKEST = ' A seed is only as hard to guess as the weakest stretching any of its tokens used.';
 // Rows of the form. get: the option shown for settings s; with: s with option i; locked: the row cannot change.
 const ADV = {
     kdf: { box: 'optKdf', hint: 'optKdfHint', labels: ['PBKDF2', 'PBKDF2 ×4', 'scrypt'],
         get: s => stretchOf(s.kdf), with: (s, i) => ({ ...s, kdf: kdfOf(i, hashPref) }),
         hintOf: s => [
-            'PBKDF2-SHA256 with 600,000 rounds: the standard.',
-            'PBKDF2-SHA256 with 2,400,000 rounds: 4 times the work to guess the seed, and to forge or verify.' + EVERY_TOKEN,
-            'scrypt with 32 MB of memory per try: guessing on graphics cards and custom chips gets far more costly.' + EVERY_TOKEN,
-            'PBKDF2-SHA512 with 600,000 rounds: about 2.7 times the work to guess the seed on graphics cards, and slower to forge or verify.' + EVERY_TOKEN,
-            'PBKDF2-SHA512 with 2,400,000 rounds: about 11 times the work to guess the seed on graphics cards, and the slowest to forge or verify.' + EVERY_TOKEN][s.kdf] },
+            'PBKDF2-SHA256 with 600,000 rounds: the standard, and the quickest setting to forge or verify.',
+            'PBKDF2-SHA256 with 2,400,000 rounds: 4 times the work to guess the seed, and to forge or verify.',
+            'scrypt with 32 MB of memory per try: far more costly to guess on graphics cards and custom chips.',
+            'PBKDF2-SHA512 with 600,000 rounds: about 2.7 times the work to guess on graphics cards; slower to forge or verify.',
+            'PBKDF2-SHA512 with 2,400,000 rounds: about 11 times the work to guess on graphics cards; the slowest to forge or verify.'][s.kdf] + WEAKEST },
     hash: { box: 'optHash', hint: 'optHashHint', labels: ['SHA-256', 'SHA-512'],
         get: s => hashOf(s.kdf), with: (s, i) => s.kdf === 2 ? s : { ...s, kdf: kdfOf(stretchOf(s.kdf), i) },
         locked: s => s.kdf === 2,
-        hintOf: s => s.kdf === 2 ? 'scrypt uses SHA-256 inside; its memory cost is what makes guessing costly.' : [
-            'The standard.',
+        hintOf: s => s.kdf === 2 ? 'Not used by scrypt, which runs SHA-256 inside: its 32 MB of memory per try is what makes guessing costly.' : [
+            'The standard. OWASP asks for 600,000 rounds of PBKDF2-SHA256, as many as the plain PBKDF2 setting uses.',
             'Each round costs graphics cards more: OWASP asks for 220,000 rounds of PBKDF2-SHA512 where it asks for 600,000 of SHA-256.'][hashOf(s.kdf)] },
     ec: { box: 'optEc', hint: 'optEcHint', labels: EC_MODES,
         get: s => s.ec, with: (s, i) => ({ ...s, ec: i }),
         locked: () => stealthOn,
-        hintOf: s => stealthOn ? 'Stealth tokens have no public checksum; with the seed, one wrong character is repaired.' : [
-            'Catches any 1 or 2 wrong characters; with the seed, one is repaired.',
-            'Repairs any 2 wrong characters, even without the seed. Other damage passes the check about 1 in 268 million times (sticker: 1 in 69 billion).'][s.ec] },
+        hintOf: (s, stealth) => stealth ? 'Stealth tokens have no public checksum to strengthen; with the seed, one wrong character is repaired.' : [
+            'Catches any 1 or 2 wrong characters, even without the seed; with the seed, one is repaired.',
+            'Repairs any 2 wrong characters, even without the seed; other damage passes 1 in 268 million times (sticker: 1 in 69 billion).'][s.ec] },
     seal: { box: 'optSeal', hint: 'optSealHint', labels: SEAL_SIZES.map(b => `${b} bits`),
         get: s => s.seal, with: (s, i) => ({ ...s, seal: i }),
-        hintOf: s => [
-            'Forging a token by guessing takes about 2.8 × 10¹⁴ tries.',
-            'About 4.3 billion tries to forge a token by guessing. Decode refuses it unless its minimum seal is lowered to 32 bits.',
-            'About 1.8 × 10¹⁹ tries to forge a token by guessing. Set Decode’s minimum seal to 64 bits too, or a forger can still choose a shorter seal.'][s.seal]
-            + (stealthOn && s.seal === 1 ? ' A stealth token with it is not repaired when mistyped.' : '') },
+        hintOf: (s, stealth) => [
+            'Forging a token by guessing takes about 2.8 × 10¹⁴ tries. Decode accepts it at its standard minimum.',
+            stealth ? 'About 4.3 billion tries to forge a token by guessing. Decode needs its minimum seal at 32 bits, and won’t repair a typo.'
+                : 'About 4.3 billion tries to forge a token by guessing. Decode refuses it unless its minimum seal is lowered to 32 bits.',
+            'About 1.8 × 10¹⁹ tries to forge a token by guessing. Set Decode’s minimum seal to 64 too, or forgers can pick a shorter one.'][s.seal] },
     idx: { box: 'optIdx', hint: 'optIdxHint', labels: INDEX_SIZES.map(n => `${n} chars`),
         get: s => s.idx, with: (s, i) => ({ ...s, idx: i }),
         hintOf: s => ['2.2 billion possible indexes.', '1.7 million possible indexes.', '2.8 trillion possible indexes.'][s.idx] }
@@ -2643,18 +2919,30 @@ function renderSettings() {
             delta.textContent = Math.abs(d) < 0.05 ? '' : (d > 0 ? '+' : '−') + Math.abs(d).toFixed(1);
             delta.classList.toggle('gain', d > 0);
         });
-        $(opt.hint).textContent = opt.hintOf(eff);
+        setStack($(opt.hint).firstChild, opt.hintOf(eff, stealthOn));
     }
     const changed = settingsSummary(eff, stealthOn);
     $('advSum').textContent = changed.length ? ' · ' + changed.join(' · ') : '';
     $('advReset').hidden = isDefault(settings);
-    $('advNote').textContent = !changed.length ? 'Changed settings are stored in the token, so Decode needs nothing else.'
-        : stealthOn ? 'A stealth token cannot show its settings, so Decode tries each in turn, which takes longer. Copies of this page from before v8 cannot verify it.'
-        : `Stored in the token (${Math.log2(eff.ec ? COMBOS : COMBOS - 1).toFixed(1)} bits), so Decode needs nothing else. Copies of this page from before v8 cannot verify it.`;
+    setStack($('advNote').firstChild, advNoteOf(eff, stealthOn));
     const k = INDEX_SIZES[eff.idx];
     idxInput.maxLength = k;
     idxInput.style.setProperty('--idx-len', k);
     if (idxInput.value.length > k) idxInput.value = idxInput.value.slice(0, k);
+}
+function advNoteOf(eff, stealth) {
+    return isDefault(eff) ? 'Changed settings are stored in the token, so Decode needs nothing else. With the defaults, copies of this page from v7 on can verify it.'
+        : stealth ? 'A stealth token cannot show its settings, so Decode tries each in turn, which takes longer. Copies of this page from before v8 cannot verify it.'
+        : `Stored in the token (${Math.log2(eff.ec ? COMBOS : COMBOS - 1).toFixed(1)} bits), so Decode needs nothing else. Copies of this page from before v8 cannot verify it.`;
+}
+// Each hint and the note get every text they can show, so changing a setting never changes their height.
+{
+    const all = [];
+    for (let kdf = 0; kdf < KDFS.length; kdf++) for (let ec = 0; ec < EC_MODES.length; ec++)
+        for (let seal = 0; seal < SEAL_SIZES.length; seal++) for (let idx = 0; idx < INDEX_SIZES.length; idx++)
+            for (const stealth of [false, true]) all.push([stealth ? forStealth({ kdf, ec, seal, idx }) : { kdf, ec, seal, idx }, stealth]);
+    for (const opt of Object.values(ADV)) $(opt.hint).replaceChildren(makeStack(all.map(([st, stealth]) => opt.hintOf(st, stealth))));
+    $('advNote').replaceChildren(makeStack(all.map(([st, stealth]) => advNoteOf(st, stealth))));
 }
 function settingsChanged() {
     renderSettings();
@@ -2703,16 +2991,17 @@ $('advReset').addEventListener('click', () => {
 const MIN_SEAL_HINTS = {
     24: 'Also accepts 44-character tokens from the first version of the page: a 24-bit seal and no key stretching, so a guessed forgery passes 1 in 16.8 million times.',
     32: 'Also accepts 32-bit seals: forging a token by guessing takes about 4.3 billion tries. Only if you make tokens with a 32-bit seal.',
-    48: 'Refuses shorter seals, which anyone could choose to make forging by guessing easier.',
+    48: 'Refuses shorter seals, which anyone could choose to make forging by guessing easier. Tokens made with the defaults all pass.',
     64: 'Accepts only 64-bit seals: tokens with the standard 48-bit seal, and all older tokens, are refused.'
 };
+$('optMinSealHint').replaceChildren(makeStack(Object.values(MIN_SEAL_HINTS)));
 function renderMinSeal() {
     [...$('optMinSeal').children].forEach((b, i) => {
         const on = MIN_SEALS[i] === minSeal;
         b.setAttribute('aria-checked', String(on));
         b.tabIndex = on ? 0 : -1;
     });
-    $('optMinSealHint').textContent = MIN_SEAL_HINTS[minSeal];
+    setStack($('optMinSealHint').firstChild, MIN_SEAL_HINTS[minSeal]);
     $('verAdvSum').textContent = minSeal === DEFAULT_MIN_SEAL ? '' : ` · minimum seal ${minSeal} bits`;
 }
 function setMinSeal(bits) {

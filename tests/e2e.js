@@ -529,7 +529,7 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   }
   const removeField = name => p.click(`.field-remove[aria-label="Remove ${name}"]`);
   const inputOf = name => p.locator(`.field-row:has(.field-name:text-is("${name}")) input, .field-row:has(label:has-text("${name}")) input`).first();
-  const meter = () => p.innerText('#meterText');
+  const meter = async () => (await p.innerText('#meterText')).trim();          // figure spaces pad the used figure to the width of the room
   const meterUsed = async () => parseFloat(await meter());
 
   // Encode / Decode tabs
@@ -554,7 +554,32 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   check('toggle back to dark', await scheme() === 'dark' && await p.evaluate(() => localStorage.getItem('aegis-theme')) === null);
 
   await p.waitForFunction(() => document.querySelectorAll('.field-row').length === 4);     // rows appear once the dictionary is loaded
-  check('default 4 fields use 36.3 of 261.5 bits, field list 7', (await meter()).startsWith('36.3 / 261.5 bits') && (await meter()).includes('list 7'), await meter());
+  check('default 4 fields use 36.3 of 261.5 bits', (await meter()) === '36.3 / 261.5 bits', await meter());
+  check('the readout keeps its width: the used figure is padded to the width of the room', (await p.innerText('#meterText')).startsWith('\u2007'));
+
+  // Where the bits go: opens from the meter, adds up to the whole token, closes with Escape (focus back on the button) or a click outside
+  const bitsOpen = () => p.$eval('#bitsPop', x => !x.hidden);
+  const bitsInfo = () => p.evaluate(() => {
+    const pop = document.getElementById('bitsPop'), num = t => parseFloat(t.replace(/,/g, ''));
+    return { total: num(pop.querySelector('.bp-sub b').textContent),
+      blocks: [...pop.querySelectorAll('.bp-bar i')].reduce((sum, i) => sum + parseFloat(i.style.flexGrow), 0),
+      groups: [...pop.querySelectorAll('.bp-group .bp-num')].reduce((sum, n) => sum + num(n.textContent), 0),
+      used: num(pop.querySelectorAll('.bp-group .bp-num')[1].textContent), text: pop.innerText };
+  });
+  await p.click('#bitsBtn');
+  let bi = await bitsInfo();
+  check('the meter opens Where the bits go, focus inside', await bitsOpen() && await p.getAttribute('#bitsBtn', 'aria-expanded') === 'true' && await p.evaluate(() => document.activeElement.id) === 'bitsPop');
+  check('breakdown: blocks and group totals add up to the 384 bits of a MIFARE token, data as the meter says', bi.total === 384 && Math.abs(bi.blocks - 384) < 0.01 &&
+    Math.abs(bi.groups - 384) < 0.05 && bi.used === 36.3, JSON.stringify([bi.total, bi.blocks, bi.groups, bi.used]));
+  check('breakdown names every part and field, and compares with plain text', ['Checksum', 'catches any 1 or 2 typos', 'Seal', 'Key index', 'Forge time', 'which 4 of 23 fields',
+    'Internal ID', 'Version', 'Project Type', 'Location', 'Free', 'As text', 'Packed', 'smaller than the same as'].every(x => bi.text.includes(x)), oneLine(bi.text));
+  await p.hover('.bp-bar i >> nth=1');
+  check('hovering a block names it and lights its row', (await p.innerText('.bp-tip')).startsWith('Seal · 48.0 bits') &&
+    await p.$eval('.bp-list li.on', li => li.textContent.startsWith('Seal')), await p.innerText('.bp-tip'));
+  await p.keyboard.press('Escape');
+  check('Escape closes it and puts focus back on the meter', !(await bitsOpen()) && await p.evaluate(() => document.activeElement.id) === 'bitsBtn' && await p.getAttribute('#bitsBtn', 'aria-expanded') === 'false');
+  await p.click('#bitsBtn'); await p.mouse.click(5, 300);
+  check('a click outside closes it', !(await bitsOpen()));
 
   check('Decode: advanced settings collapsed, minimum seal 48 bits', await p.$eval('#verAdvPanel', x => x.hidden) && (await p.innerText('#verAdvSum')) === '' &&
     await p.$eval('#optMinSeal [aria-checked=true]', b => b.textContent) === '48 bits');
@@ -597,8 +622,11 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   check('v6 vector verifies with its fields', [...oldExpect, 'Version: 2.1', 'Number A: -7', '96 characters · MIFARE Classic sector'].every(x => r.includes(x)), oneLine(r));
 
   await p.fill('#genKey', SEED);
+  const cardSize = () => p.$eval('#tokenCard', c => { const b = c.getBoundingClientRect(); return `${b.width}x${b.height}`; });
+  const blankCard = await cardSize();
   let tok = await forge();
   check('token: 96 hex with the v7 checksum', /^[0-9A-F]{96}$/.test(tok) && v7Ok(tok), tok);
+  check('the token fills the blank card without resizing it', await cardSize() === blankCard, `${blankCard} ${await cardSize()}`);
   check('token shown 6 groups per line (4 lines)', await p.$$eval('#genOutput .token-group', g => new Set(g.map(x => x.offsetTop)).size) === 4);
   r = await verify(tok, SEED);
   check('default fields verify', ['Internal ID: 101', 'Version: 1.0', 'Project Type: 10', 'Location: 1', '96 characters · MIFARE Classic sector'].every(s => r.includes(s)), oneLine(r));
@@ -609,9 +637,11 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   check('fresh token is not marked out of date', !(await stale()) && await genLabel() === 'Forge token');
   const tokenTop = () => p.evaluate(() => document.getElementById('genOutput').getBoundingClientRect().top);
   const topBefore = await tokenTop();
+  const genWidth = () => p.$eval('#genBtn', b => b.getBoundingClientRect().width), genW = await genWidth();
   await inputOf('Location').fill('2');
   check('changing a value marks the token out of date', await stale() && await genLabel() === 'Forge again' && (await p.innerText('#staleTag')) === 'Changed since forging');
   check('the out-of-date label does not move the token', await tokenTop() === topBefore);
+  check('the button keeps its size when its label changes', await genWidth() === genW, `${genW} ${await genWidth()}`);
   check('header tooltips open below the button', await p.evaluate(() => parseFloat(getComputedStyle(document.getElementById('themeBtn'), '::after').top) > document.getElementById('themeBtn').offsetHeight));
   await inputOf('Location').fill('1');
   check('changing it back clears the mark', !(await stale()) && await genLabel() === 'Forge token');
@@ -658,6 +688,11 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   check('stealth two typos fail', (await verify(flipHex(flipHex(st1, 30), 70), SEED)).includes('wrong seed'));
   await p.click('#cardType [role=radio]:has-text("NFC sticker")');
   check('stealth sticker field space 1369.8', (await meter()).includes('/ 1369.8 bits'), await meter());
+  await p.click('#bitsBtn');
+  bi = await bitsInfo();
+  check('breakdown of a stealth sticker: salt, up to 1,512 bits, room to grow, length explained', bi.total === 1512 && Math.abs(bi.blocks - 1512) < 0.01 &&
+    ['Salt', 'up to 378 hex characters', 'Room to grow', 'only written when needed', 'its length gives nothing away'].every(x => bi.text.includes(x)), oneLine(bi.text));
+  await p.keyboard.press('Escape');
   const stLens = new Set();
   for (let i = 0; i < 5; i++) stLens.add((await forge()).length);
   const sst = await p.evaluate(() => currentToken);
@@ -677,12 +712,14 @@ const oneLine = s => s.replace(/\n/g, ' | ');
     const delta = (box, n) => p.$eval(`#${box} [role=radio]:nth-child(${n}) .delta`, d => d.textContent);
     check('advanced settings collapsed by default, all defaults', await p.$eval('#advPanel', x => x.hidden) && await p.getAttribute('#advBtn', 'aria-expanded') === 'false' && (await advSum()) === '');
     await p.click('#advBtn');
+    const keysHeight = () => p.$eval('.panel.keys', x => x.getBoundingClientRect().height), keysH = await keysHeight();   // hints, note and Reset keep their place
     check('advanced panel opens with the defaults chosen', !(await p.$eval('#advPanel', x => x.hidden)) && await p.getAttribute('#advBtn', 'aria-expanded') === 'true' &&
       [await checked('optKdf'), await checked('optHash'), await checked('optEc'), await checked('optSeal'), await checked('optIdx')].join() === 'PBKDF2,SHA-256,Standard,48 bits,6 chars' && await p.$eval('#advReset', b => b.hidden));
     const deltas = async () => [await delta('optSeal', 2), await delta('optSeal', 3), await delta('optEc', 2), await delta('optIdx', 2), await delta('optKdf', 3), await delta('optHash', 2)].join();
     check('each choice shows the room it gains or costs', await deltas() === '+10.5,−21.5,−21.2,+4.9,−5.5,−5.5', await deltas());
     await opt('optSeal', '32 bits');
     check('32-bit seal: more room, named in the summary, token out of date', (await meter()).startsWith('36.3 / 272.0') && (await advSum()).includes('32-bit seal') && await stale() && !(await p.$eval('#advReset', b => b.hidden)), await meter());
+    check('a changed setting moves nothing: hints, note and Reset keep their place', await keysHeight() === keysH, `${keysH} ${await keysHeight()}`);
     tok = await forge();
     check('token with a changed setting: 96 hex, v8 checksum', /^[0-9A-F]{96}$/.test(tok) && v8Ok(tok) && !v7Ok(tok), tok);
     check('write hint names the setting', (await p.innerText('#writeHint')).includes('Advanced: 32-bit seal'), await p.innerText('#writeHint'));
@@ -736,12 +773,13 @@ const oneLine = s => s.replace(/\n/g, ' | ');
 
     await opt('optKdf', 'scrypt');
     check('scrypt: the PBKDF2 hash is locked to SHA-256', await p.$eval('#optHash [role=radio]:nth-child(2)', b => b.disabled) && (await checked('optHash')) === 'SHA-256' &&
-      (await p.innerText('#optHashHint')).includes('scrypt uses SHA-256'));
+      (await p.innerText('#optHashHint')).startsWith('Not used by scrypt, which runs SHA-256 inside'));
     tok = await forge();
     r = await verify(tok, SEED);
     check('scrypt token verifies and names all settings', r.includes('Verified') && r.includes('96 characters · MIFARE Classic sector · scrypt · strong error correction · 4-character index'), oneLine(r));
     await opt('optKdf', 'PBKDF2 ×4'); await opt('optHash', 'SHA-512');
     check('SHA-512 with 2,400,000 rounds: named in the summary, explained', (await advSum()).includes('PBKDF2-SHA512 ×4') && (await p.innerText('#optKdfHint')).startsWith('PBKDF2-SHA512 with 2,400,000 rounds'), await advSum());
+    check('still nothing moved, the summary stays on one line', await keysHeight() === keysH && await p.$eval('#advSum', x => x.scrollHeight <= x.clientHeight + 1), `${keysH} ${await keysHeight()}`);
     tok = await forge();
     r = await verify(tok, SEED);
     check('PBKDF2-SHA512 token verifies and names its stretching', r.includes('Verified') && r.includes('96 characters · MIFARE Classic sector · PBKDF2-SHA512 ×4 · strong error correction · 4-character index'), oneLine(r));
@@ -825,9 +863,11 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   const expMsg = p.locator('.field-row:has(label:has-text("Expiry Date")) .field-msg'), expIn = inputOf('Expiry Date');
   await expIn.fill(''); await expIn.pressSequentially('3102203');
   check('an unfinished date says nothing yet', (await expMsg.textContent()) === '' && !(await expIn.getAttribute('aria-invalid')), await expMsg.textContent());
+  const rowTops = () => p.$$eval('.field-row', rs => rs.map(r => r.getBoundingClientRect().top).join()), tops = await rowTops();
   await expIn.press('1');
   check('an impossible date says why while typing', (await expMsg.textContent()) === 'Not a real date.' && (await expIn.getAttribute('aria-invalid')) === 'true'
     && (await expIn.getAttribute('aria-describedby')) === await expMsg.getAttribute('id'), await expMsg.textContent());
+  check('the message moves no field', await rowTops() === tops);
   await p.click('#genBtn');
   check('invalid date blocked inline', (await p.innerText('#genError')).includes('Expiry Date: not a real date'));
   await expIn.fill('15-03-1990');
@@ -894,6 +934,9 @@ const oneLine = s => s.replace(/\n/g, ' | ');
   await p.setViewportSize({ width: 375, height: 800 });
   if (process.env.SHOT_DIR) await p.screenshot({ path: process.env.SHOT_DIR + '/mobile.png', fullPage: true });
   check('mobile: no horizontal overflow', await p.evaluate(() => document.documentElement.scrollWidth <= 375));
+  check('mobile: the bit counts fit their column', await p.$$eval('.field-bits', xs => xs.every(x => x.scrollWidth <= x.clientWidth)), await p.$$eval('.field-bits', xs => xs.map(x => x.textContent).join()));
+  await p.setViewportSize({ width: 320, height: 640 });
+  check('small phone: no horizontal overflow', await p.evaluate(() => document.documentElement.scrollWidth <= 320));
   check('no native dialogs', nativeDialogs.length === 0, nativeDialogs.join(','));
   check('no page errors', errors.length === 0, errors.join(';'));
 
